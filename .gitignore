@@ -1,0 +1,26 @@
+# Ambiente e cache Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Dati e output locali. Le configurazioni in configs/ restano versionate.
+/data/
+/results/
+/checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.log
+
+# Impostazioni locali
+.vscode/
+.idea/
+.env
+.DS_Store
+
+# Istruzioni locali per Codex
+/AGENTS.md

@@ -1,0 +1,29 @@
+{
+  "dataset": "ENZYMES",
+  "fold": 0,
+  "seed": 11,
+  "batch_size": 32,
+  "epochs": 3,
+  "threads": 1,
+  "device": "cpu",
+  "output_dir": "results/pilot",
+  "variants": ["base", "fa"],
+  "models": {
+    "gin": {
+      "num_layers": 4,
+      "hidden_dim": 32,
+      "learning_rate": 0.01,
+      "train_eps": false,
+      "pooling": "sum",
+      "dropout": 0.0,
+      "step_size": 50,
+      "gamma": 0.5
+    },
+    "graphsage": {
+      "num_layers": 3,
+      "hidden_dim": 32,
+      "learning_rate": 0.001,
+      "aggregation": "mean"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Python 3.12. Per CPU o CUDA installare prima torch come indicato nel README.
+torch==2.8.0
+torch-geometric==2.7.0
+numpy==2.2.6
