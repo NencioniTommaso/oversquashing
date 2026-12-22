@@ -64,18 +64,19 @@ def environment(device):
 
 
 @contextmanager
-def log_handlers(run_dir):
+def log_handlers(run_dir, label=""):
     """Condividi il logger fra train e training solo per la durata del run."""
     terminal = logging.StreamHandler(sys.stdout)
     terminal.setLevel(logging.INFO)
     file = logging.FileHandler(run_dir / "experiment.log", mode="x", encoding="utf-8")
     file.setLevel(logging.DEBUG)
-    formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+    prefix = "%(asctime)s | %(levelname)s | "
+    terminal.setFormatter(logging.Formatter(prefix + label + "%(message)s"))
+    file.setFormatter(logging.Formatter(prefix + "%(message)s"))
     previous = logger.level, logger.propagate
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
     for handler in (terminal, file):
-        handler.setFormatter(formatter)
         logger.addHandler(handler)
     try:
         yield
@@ -93,6 +94,8 @@ COLUMNS = [
     "device", "parameters", "started_at", "finished_at", "epochs_run", "early_stopped",
     "best_epoch", "val_loss", "val_acc", "total_seconds", "process_peak_ram_mib",
     "peak_gpu_mib", "git_commit", "git_dirty", "error",
+    "campaign_id", "stage", "candidate", "monitor", "train_acc", "test_loss", "test_acc",
+    "workers", "threads", "pid",
 ]
 
 
@@ -148,16 +151,29 @@ def experiment(config, name, variant):
     """Apri il registro prima di caricare i dati, poi registra l'esito anche su Ctrl+C."""
     root = Path(config["output_dir"])
     start = datetime.now().astimezone()
+    tag = start.strftime("%Y%m%d-%H%M%S-%f")
+    label = ""
+    if "campaign_id" in config:
+        # I candidati di selezione condividono fold e seed. Includiamo anche
+        # l'ID del candidato e il processo per evitare collisioni fra tentativi.
+        tag += f"-c{config['candidate']}-p{os.getpid()}"
+        if config.get("workers", 1) > 1:
+            label = (f"[{name}/{variant} f{config['fold']} c{config['candidate']} "
+                     f"s{config['seed']} pid={os.getpid()}] ")
     run_dir = (root / config["dataset"] / name / variant / f"fold-{config['fold']}"
-               / f"seed-{config['seed']}" / start.strftime("%Y%m%d-%H%M%S-%f"))
+               / f"seed-{config['seed']}" / tag)
     run_dir.mkdir(parents=True)
     summary = {
         "status": "RUNNING", "started_at": start.isoformat(), "dataset": config["dataset"],
         "model": name, "variant": variant, "fold": config["fold"], "seed": config["seed"],
         "shuffle_eval": config["shuffle_eval"],
         "device": config["device"],
+        "workers": config.get("workers", 1), "threads": torch.get_num_threads(), "pid": os.getpid(),
     }
-    with log_handlers(run_dir):
+    if "campaign_id" in config:
+        for key in ("campaign_id", "stage", "candidate", "monitor"):
+            summary[key] = config[key]
+    with log_handlers(run_dir, label):
         timer = perf_counter()
         logger.info("RUNNING | %s", run_dir)
         try:
@@ -167,7 +183,7 @@ def experiment(config, name, variant):
             summary["status"] = "COMPLETED"
         except KeyboardInterrupt:
             summary["status"] = "INTERRUPTED"
-            logger.warning("Interruzione da tastiera", exc_info=True)
+            logger.warning("Interruzione del run", exc_info=True)
             raise
         except Exception as exc:
             summary.update(status="FAILED", error=f"{type(exc).__name__}: {exc}")

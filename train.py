@@ -34,12 +34,14 @@ def read_config():
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--output-dir")
     parser.add_argument("--shuffle-eval", action=argparse.BooleanOptionalAction,
-                        help="Mescola validation e test. Il training è sempre mescolato.")
+                        help="Shuffle di validation e test. Il training è sempre shuffled.")
     for option in ("fold", "seed", "batch-size", "epochs", "patience", "threads"):
         parser.add_argument("--" + option, type=int)
 
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
+    if "campaign_id" in config:
+        parser.error("Per riprendere una campagna usa campaign.py --resume.")
     # I file del primo pilot non avevano questo campo e usavano ordine fisso in eval.
     config.setdefault("shuffle_eval", False)
     for key, value in vars(args).items():
@@ -101,7 +103,8 @@ def prepare_run(config, name, variant, run_dir, summary):
     return device
 
 
-def run(config, graphs, split, name, variant, device, run_dir, summary):
+def run(config, graphs, split, name, variant, device, run_dir, summary, *, stopping=None):
+    # Anche un processo già usato per un altro candidato riparte da questi seed.
     seed = config["seed"]
     random.seed(seed)
     np.random.seed(seed)
@@ -111,8 +114,9 @@ def run(config, graphs, split, name, variant, device, run_dir, summary):
 
     params = config["models"][name]
     model, optimizer, scheduler = build_model(name, variant, params, device)
-    train_loader, val_loader, _ = make_loaders(
-        graphs, split, config["batch_size"], shuffle_eval=config["shuffle_eval"]
+    train_loader, val_loader, test_loader = make_loaders(
+        graphs, split, config["batch_size"], shuffle_eval=config["shuffle_eval"],
+        benchmark="campaign_id" in config,
     )
     summary["parameters"] = sum(p.numel() for p in model.parameters() if p.requires_grad)
     logger.info("%s | %s %s | fold %d | seed %d | %s | %d parametri addestrabili",
@@ -123,10 +127,15 @@ def run(config, graphs, split, name, variant, device, run_dir, summary):
                 params["learning_rate"], type(scheduler).__name__ if scheduler else "assente",
                 config["epochs"], config["patience"])
     logger.debug("Modello %s", model)
+    if "campaign_id" in config:
+        logger.info("Fase %s | configurazione %d | criterio %s",
+                    config["stage"], config["candidate"], config["monitor"])
 
     try:
         result = fit(model, train_loader, val_loader, optimizer, device, run_dir,
-                     epochs=config["epochs"], patience=config["patience"], scheduler=scheduler)
+                     epochs=config["epochs"], patience=config["patience"], scheduler=scheduler,
+                     monitor=config.get("monitor", "val_loss"), stopping=stopping,
+                     test_loader=test_loader if "campaign_id" in config and config["stage"] == "assessment" else None)
         summary.update(result)
         logger.info("Ripristinata epoca %d | val loss %.6f | val acc %.2f%%",
                     result["best_epoch"], result["val_loss"], 100 * result["val_acc"])

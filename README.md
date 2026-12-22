@@ -5,7 +5,8 @@ con GIN e GraphSAGE, ciascuna nella versione base e con ultimo layer fully adjac
 
 **Stato.** Sono disponibili GIN e GraphSAGE base e +FA, il caricamento di ENZYMES e i controlli
 dei dieci fold. Per completare i moduli segui [il piano di implementazione](IMPLEMENTAZIONE.md).
-Sono disponibili training, validation, early stopping, checkpoint e [registro dei run](#registro-degli-esperimenti) su ENZYMES. Il riepilogo statistico tra fold è ancora da implementare.
+Per la [campagna ENZYMES](#campagna-enzymes) usa `campaign.py`. Per una prova
+breve su un fold usa `train.py`. Entrambi scrivono nel [registro dei run](#registro-degli-esperimenti).
 
 ## Percorso di studio con i notebook
 
@@ -159,9 +160,171 @@ stesso dispositivo prima del forward.
 Seguiamo il [fork di Alon e Yahav](https://github.com/tech-srl/bottleneck/tree/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/models/graph_classifiers)
 e i [classificatori di Errica et al.](https://github.com/diningphil/gnn-comparison/tree/c524e97193e31195370efc2c3c344dd1d8f5c460/models/graph_classifiers).
 GIN proietta prima del pooling al livello zero e dopo ai livelli successivi.
-Disattiviamo tutto il dropout in eval, anche al livello zero dove il fork lo lascia
-attivo per p > 0. GraphSAGE usa tutti i vicini e riceve l'aggregazione direttamente
+Nel pilot disattiviamo il dropout in eval. Nella campagna resta attivo al
+livello zero per p > 0 come nel fork. GraphSAGE usa tutti i vicini e riceve l'aggregazione direttamente
 nel costruttore di SAGEConv per compatibilità con PyG 2.7.0. Il pilot usa mean.
+
+## Campagna ENZYMES
+
+Con ambiente e dati preparati come sopra, controlla il piano dalla radice del
+progetto. `--dry-run` conta i lavori richiesti senza creare output o addestrare.
+
+```bash
+python campaign.py --dry-run
+python campaign.py --model gin --variant fa --fold 0 --dry-run
+```
+
+Il primo comando conta 4.120 training. Il secondo ne conta 131. Dopo aver
+concordato il budget, per avviare l'intera campagna su CPU esegui
+
+```bash
+python campaign.py --device cpu --threads 1
+```
+
+Il programma procede in sequenza per impostazione predefinita. Scrive in `results/benchmark`. Per usare
+un'altra cartella specifica `--output-dir` anche nelle chiamate successive.
+Con `--device auto` sceglie CUDA se disponibile. Per una campagna ripetibile
+mantieni lo stesso dispositivo e numero di thread.
+
+| Obiettivo | Comando |
+| --- | --- |
+| Solo GIN, entrambe le varianti, nuova directory | `python campaign.py --model gin --output-dir results/gin` |
+| Solo GIN +FA sui fold 0 e 1 | `python campaign.py --model gin --variant fa --fold 0 1 --output-dir results/gin-fa` |
+| Solo selezione, al massimo due nuovi training | `python campaign.py --selection-only --max-runs 2 --output-dir results/prova-griglia` |
+| Continuare quella campagna includendo la fase finale | `python campaign.py --resume --output-dir results/prova-griglia` |
+| Ispezionare la campagna principale | `python campaign.py --status` |
+| Riprendere la campagna principale | `python campaign.py --resume --device cpu --threads 1` |
+| Calcolare la tabella completa | `python summarize.py` |
+| Riepilogare solo GIN dopo i suoi 10 fold | `python summarize.py --model gin --output-dir results/gin` |
+
+I filtri delimitano una singola chiamata. Per continuare solo quel sottoinsieme
+ripetili con `--resume`. Puoi anche completare la stessa directory senza filtri.
+`--max-runs` limita il numero di nuovi training, ciascuno fino a 1000 epoche.
+Usa il pilot per prove da poche epoche. `--status` mostra il conteggio nel
+perimetro richiesto e, se possibile, una stima basata sulla durata media dei
+run conclusi. La stima cambia con architettura, batch e arresto anticipato.
+
+### Training paralleli su CPU
+
+Per una nuova campagna su questo PC il punto di partenza consigliato è
+**6 processi da 1 thread**. `--workers` limita il numero di training simultanei.
+`--threads` specifica i thread PyTorch per ciascun training. Si può cambiare
+`--workers` alla ripresa lasciando invariato `--threads`. Per CUDA usa un solo
+processo. Con `--device auto` su una macchina con GPU indica esplicitamente
+`--device cpu` se vuoi usare più processi.
+
+```bash
+# Nuova campagna dopo aver concordato il budget
+python campaign.py --device cpu --workers 6 --threads 1
+# Stato con stima indicativa per 6 processi
+python campaign.py --status --workers 6
+# Dopo un'interruzione si può anche ridurre il parallelismo
+python campaign.py --resume --device cpu --workers 4 --threads 1
+```
+
+Il limite `--max-runs` vale per l'intero comando. Anche con un solo fold
+possono partire più configurazioni insieme. Il coordinatore aspetta la fine
+della selezione per quel fold, modello e variante prima di scegliere il vincitore.
+I tre training finali possono essere contemporanei. La stima del tempo rimasto
+usa la media dei run conclusi divisa per il parallelismo richiesto, limitato ai
+lavori residui. Può essere ottimistica vicino alle barriere fra fasi.
+
+La CLI identifica modello, variante, fold, candidato, seed e PID. Ogni tentativo
+ha una directory separata e un proprio log. I registri CSV condivisi vengono
+aggiornati sotto lock. Con Ctrl+C il coordinatore smette di distribuire lavori.
+I processi in training si fermano tra epoche, lasciando intatti i salvataggi.
+Attendi la chiusura prima di riprendere. Se un run fallisce, l'eccezione
+raggiunge il coordinatore e vengono fermati anche i lavori ancora in corso.
+Un training concluso durante la chiusura resta valido.
+
+Per misurare il comportamento sulla propria macchina si può usare
+[benchmark_parallel.py](benchmark_parallel.py). Il comando seguente esegue
+24 training di selezione GIN base da 6 epoche per ciascun valore di workers.
+Usa il fold 0, i candidati 1–24 e il seed 11. Non usa il test.
+
+```bash
+python benchmark_parallel.py --workers 1 4 6 8 12 --threads 1
+```
+
+Il benchmark confronta con il primo passaggio sequenziale ogni riga numerica
+di `metrics.csv` eccetto la durata e l'intero contenuto di `best.pt` a
+tolleranza zero. Restituisce i tempi di esecuzione in
+`results/parallel-benchmark/<timestamp>/timings.json`. Il tempo comprende
+avvio, caricamento, addestramento, log e checkpoint. Il confronto successivo
+dei file è escluso. Le cartelle tecniche rimangono separate dalla campagna.
+I risultati verificati valgono a parità di ambiente e thread per processo.
+Le operazioni in virgola mobile possono cambiare se si cambia il numero di
+thread. Su questa macchina i 24 training hanno richiesto 19,53 s in sequenza
+e 9,49 s con sei processi da un thread. Il guadagno sull'intera griglia può
+essere diverso.
+
+### Cosa viene riprodotto
+
+Il riferimento è la [Tabella 2 e Appendice C di Alon e Yahav](https://arxiv.org/pdf/2006.05205)
+con i [fold di Errica et al.](https://github.com/diningphil/gnn-comparison/blob/c524e97193e31195370efc2c3c344dd1d8f5c460/data_splits/CHEMICAL/ENZYMES_splits.json).
+Le baseline della tabella provengono da Errica. Qui riaddestriamo anche le
+baseline per confrontarle con +FA nelle stesse condizioni. Per replicare solo
+il lato riaddestrato dagli autori usa `--variant fa`.
+
+| Modello | Griglia per fold e variante | Selezioni su 10 fold, base e +FA | Training finali |
+| --- | ---: | ---: | ---: |
+| [GIN](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/config_GIN.yml) | 128 | 2.560 | 60 |
+| [GraphSAGE](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/config_GraphSAGE.yml) | 72 | 1.440 | 60 |
+
+L'Appendice C riporta 72 configurazioni per tipo di GNN. Usiamo tutte le
+combinazioni dei file pubblici in [configs/benchmark.json](configs/benchmark.json),
+in ordine YAML, incluse le quattro liste di larghezze di GIN. Evita di
+riordinare le chiavi. I seed 11 per la selezione e 21, 22, 23 per i training
+finali sono scelte locali abbinate tra base e +FA. I seed storici, la versione
+esatta del loader e l'ambiente originale non sono certificabili. Le versioni
+locali e le differenze di PyG vanno considerate nel confronto.
+
+1. Per ogni combinazione di modello, variante e fold si usa l'holdout
+   predefinito da 486 grafi di training e 54 di validation. I 60 grafi di test
+   rimangono esclusi dalla selezione. Tutti i loader usano una permutazione
+   di `torch.randperm` come nel [sampler di Errica](https://github.com/diningphil/gnn-comparison/blob/c524e97193e31195370efc2c3c344dd1d8f5c460/datasets/sampler.py).
+2. Adam, weight decay zero, cross-entropy, nessun clipping, massimo 1000 epoche,
+   patience 500. Solo GIN usa StepLR ogni 50 epoche con fattore 0,5.
+   Il criterio varia tra loss minima e accuracy massima di validation.
+   [Patience](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/models/utils/EarlyStopper.py)
+   premia l'ultima epoca a pari merito. Fra i candidati il
+   [selettore](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/evaluation/model_selection/HoldOutSelector.py)
+   massimizza sempre la validation accuracy all'epoca scelta. A parità vince l'ID più alto.
+3. I tre training finali ripartono da zero con il vincitore e lo stesso split.
+   Come nel [wrapper](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/models/gnn_wrapper/NetWrapper.py)
+   solo in questa fase ogni epoca esegue training, eventuale scheduler,
+   test e validation. Il test non guida alcuna decisione. Conserviamo il test
+   dell'epoca scelta dalla validation. Con il dropout iniziale di GIN un nuovo
+   forward può differire. Anche l'ordine delle valutazioni consuma casualità.
+4. [Come nell'assessment](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/evaluation/risk_assessment/K_Fold_Assessment.py)
+   `summarize.py` calcola la media dei tre seed per fold, poi media e deviazione
+   standard delle dieci medie con `ddof=0`. Scrive `table2.json` e
+   `table2-folds.csv` in percentuale, con differenze FA meno base in punti
+   percentuali nel JSON. I riepiloghi filtrati hanno un suffisso dedicato.
+   Le serie incomplete vengono rifiutate.
+
+### Ripresa e integrità dei risultati
+
+`campaign.json` conserva la griglia espansa, seed, device, thread, versioni
+e hash di codice, ZIP e split. La campagna rigenera la cache PyG dallo ZIP
+verificato. In `winners/<modello>/<variante>/fold-<n>.json` trovi i vincitori.
+Per il resume fanno fede i riepiloghi dei run e i relativi file. Il CSV
+è rigenerabile. Una directory ammette una sola campagna attiva.
+
+`--resume` salta i training completati e controllati, conserva i tentativi
+precedenti e riavvia dal seed iniziale quelli interrotti o falliti. La ripresa
+avviene **per training**. `best.pt` rappresenta la migliore epoca secondo
+validation e non contiene lo stato completo per ripartire dall'ultimo batch.
+In parallelo vanno ripetuti i training rimasti incompleti. Dopo un arresto
+forzato un tentativo può restare `RUNNING`. Un cambio di protocollo, un
+completamento duplicato o un file incoerente bloccano il riuso. Anche i
+sorgenti devono corrispondere. L'unica transizione ammessa fra versioni
+è quella verificata dal precedente esecutore sequenziale a quello parallelo.
+[La coppia di impronte](configs/resume_compatibility.json) identifica
+esattamente le due revisioni. In questo caso il manifest originario resta
+intatto e i nuovi run salvano gli hash aggiornati in `execution_sources`.
+Per una configurazione diversa usa una nuova directory. Conserva la versione
+dei sorgenti usata all'avvio.
 
 ## Training e validation su ENZYMES
 
@@ -212,6 +375,7 @@ training e quindi i batch delle epoche successive.
 
 Ogni esecuzione stampa la propria directory sotto
 `results/pilot/ENZYMES/<modello>/<variante>/fold-<n>/seed-<s>/<timestamp>/`.
+Nella campagna il nome dell'ultima directory include anche candidato e PID.
 
 | File | Contenuto |
 | --- | --- |
@@ -275,7 +439,7 @@ in un altro file. I campi assenti nei vecchi pilot restano vuoti.
 
 Un errore o Ctrl+C interrompe il comando. Un run interrotto prima della prima
 epoca può avere solo parte dei file. Gli errori di sintassi della CLI precedono
-l'apertura del registro. Per ripetere una prova usa
+l'apertura del registro. Per ripetere una prova del pilot usa
 `python train.py --config <cartella_del_run>/config.json`. Si crea una nuova
 cartella. Con `git_dirty=true` il commit da solo non ricostruisce le modifiche
 locali. Se Git è assente, i campi non disponibili valgono `null`.

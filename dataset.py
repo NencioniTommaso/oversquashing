@@ -11,7 +11,7 @@ from torch_geometric.loader import DataLoader
 from data_split import validate_split
 
 
-def load_enzymes(root=Path("data")):
+def load_enzymes(root=Path("data"), *, force_reload=False):
     # PyG cerca i file TU in ENZYMES/raw. Usiamo lo ZIP già scaricato.
     raw = root / "ENZYMES" / "raw"
     raw.mkdir(parents=True, exist_ok=True)
@@ -20,7 +20,7 @@ def load_enzymes(root=Path("data")):
             name = f"ENZYMES_{field}.txt"
             (raw / name).write_bytes(archive.read(f"ENZYMES/{name}"))
 
-    dataset = TUDataset(str(root), "ENZYMES", use_node_attr=True)
+    dataset = TUDataset(str(root), "ENZYMES", use_node_attr=True, force_reload=force_reload)
     # PyG mette prima i 18 attributi. Errica mette prima le 3 colonne one-hot.
     graphs = []
     for graph in dataset:
@@ -47,7 +47,24 @@ def load_splits(num_graphs, root=Path("data")):
     return splits
 
 
-def make_loaders(graphs, split, batch_size=32, *, shuffle_eval=True):
+class BenchmarkSampler(torch.utils.data.Sampler):
+    """Come in Errica, randperm usa direttamente il generatore globale di torch."""
+
+    def __init__(self, size):
+        self.size = size
+
+    def __len__(self):
+        return self.size
+
+    def __iter__(self):
+        return iter(torch.randperm(self.size).tolist())
+
+
+def make_loaders(graphs, split, batch_size=32, *, shuffle_eval=True, benchmark=False):
+    if benchmark:
+        # Il sampler esplicito sostituisce shuffle=True su tutti e tre gli insiemi.
+        return tuple(DataLoader([graphs[i] for i in ids], batch_size=batch_size,
+                                sampler=BenchmarkSampler(len(ids))) for ids in split)
     train, validation, test = split
     # Come nel benchmark, mescoliamo i grafi dentro ciascuno split.
     # shuffle_eval=False ripristina l'ordine fisso del primo pilot in valutazione.

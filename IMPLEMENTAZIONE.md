@@ -15,6 +15,9 @@ in PIANO.md con esiti, tempi e decisioni.
 | Architettura e classificazione | [models/gin.py](models/gin.py) o [models/graphsage.py](models/graphsage.py) |
 | Aggiornamento dei pesi e arresto | [training.py](training.py) |
 | Parametri da terminale ed esecuzione | [train.py](train.py) |
+| Griglie ordinate e seed per la Tabella 2 | [configs/benchmark.json](configs/benchmark.json) e [protocol.py](protocol.py) |
+| Orchestrazione, resume e verifiche dei run | [campaign.py](campaign.py) e [campaign_store.py](campaign_store.py) |
+| Processi CPU e prove di equivalenza | [parallel_runs.py](parallel_runs.py) e [benchmark_parallel.py](benchmark_parallel.py) |
 | Calcolo delle statistiche finali | [summarize.py](summarize.py) |
 
 Tieni una classe PyTorch per architettura e funzioni brevi per il resto.
@@ -55,8 +58,7 @@ parametri fra varianti, output ripetibile in eval e gradienti finiti.
 ricaricato produca gli stessi logits in eval. Eseguito il pilot di tre epoche
 sulle quattro combinazioni, usando solo train e validation.
 
-**Ancora da fare** — Confrontare 1 e 4 thread.
-Ripetere su NCI1 per stimare il costo. Nessuna scelta di iperparametri dai pilot.
+**Estensione facoltativa** — Ripetere su NCI1 se incluso nel budget. Nessuna scelta di iperparametri dai pilot.
 
 ### Piano di implementazione del registro degli esperimenti · 22/12/2026
 
@@ -80,10 +82,164 @@ dell'indice da due processi e rigenerazione dai riepiloghi. CUDA non provata.
 
 ## 4. Campagna e riepilogo
 
-- [ ] Concordare il budget misurato e salvare una configurazione separata dal pilot. Proposta di 2–4 candidati per metodo, stesso budget per base e +FA. Fissare prima seed, patience, limite di epoche e criterio di pareggio.
-- [ ] Per ogni fold e variante selezionare con validation accuracy al checkpoint scelto. Riaddestrare il vincitore con tre nuovi seed abbinati fra varianti. Valutare il test solo a selezione conclusa.
-- [ ] In summarize.py controllare che tutti i risultati attesi siano presenti una sola volta. Media sui seed per fold, poi media e deviazione standard (ddof=0) sui dieci fold. Calcolare anche FA meno base per fold in punti percentuali.
+### Piano prima dello sviluppo · 22/12/2026
 
-**Controllo** — Verificare i calcoli su valori sintetici, rigenerare la tabella dai
-risultati salvati e riprovare il README in un ambiente pulito. Documentare la griglia
-ridotta e ogni altra differenza dal protocollo originale.
+Obiettivo confermato per ENZYMES, Tabella 2. Ricostruire il percorso dei sorgenti
+pubblici mantenendo disponibile il pilot. La proposta di ridurre la griglia a
+2–4 candidati rimane un'alternativa per un eventuale budget ridotto.
+
+1. **Specificare il protocollo.** Trascrivere in JSON le griglie ordinate di
+   [GIN](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/config_GIN.yml)
+   e [GraphSAGE](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/config_GraphSAGE.yml).
+   Verificare tutte le combinazioni contro i due YAML e gli split 486/54/60.
+   L'[Appendice C](https://arxiv.org/pdf/2006.05205) indica 72, ma GIN ne ha 128
+   nel codice. Per quattro serie su 10 fold risultano 4.000 selezioni e 120
+   training finali. Le baseline pubblicate vengono da Errica et al. Ripeterle
+   localmente è un controllo del progetto. Dichiarare i seed scelti localmente.
+2. **Allineare il training.** Riprodurre il sampler di Errica, il dropout
+   iniziale di GIN anche in eval e l'ordine del wrapper. Per ogni candidato
+   usare solo train e validation, 1000 epoche al massimo, patience 500 su
+   accuracy o loss. A parità tenere l'ultima epoca. Nei soli tre training
+   finali del vincitore eseguire il test prima della validation come nel fork.
+   Conservare la misura dell'epoca scelta da validation, anche con dropout
+   stocastico. Nessuna decisione basata sul test.
+3. **Orchestrare.** Esporre CLI completa e filtri per modello, variante,
+   fold e fase. Selezionare indipendentemente per fold e variante la massima
+   validation accuracy, a parità l'ultima configurazione in ordine YAML.
+   Registrare vincitore e nuovo addestramento da zero per ciascuno dei tre seed.
+4. **Resume.** Tenere separati campagne e pilot. Verificare identità di
+   impostazioni, codice, dati e split. Impedire avvii concorrenti sulla stessa
+   campagna, saltare i run completi verificati e riprovare quelli mancanti
+   o interrotti dal seed originale, conservando i tentativi. Mostrare conteggi,
+   avanzamento e stima dei tempi. Supportare simulazione e ispezione senza training.
+5. **Riepilogo.** Ricostruire il vincitore dalle sole selezioni, controllare
+   omissioni, doppioni e configurazioni incoerenti. Media delle tre accuracy
+   per fold, poi media e deviazione standard sulle dieci medie (ddof=0).
+   Riportare FA meno base per fold e complessivo in punti percentuali.
+6. **Verificare e documentare.** Test sintetici end-to-end con resume e
+   interruzioni, controlli delle griglie, prova breve su ENZYMES senza test,
+   costi CPU a 1 e 4 thread, aggiornamento README e schede Windows. Prima di
+   una campagna lunga concordare il budget con Tommaso.
+
+### Esito dei controlli · 22/12/2026
+
+- [x] Confrontate in ordine tutte le 128 e 72 configurazioni con gli YAML del
+  fork bfe83b4 e di Errica c524e97. Verificato un passo di Adam su un batch di
+  training reale per ciascuna delle 400 combinazioni incluse le varianti.
+- [x] `OMP_NUM_THREADS=1 python -m unittest discover -s tests -q` supera 29 test
+  su CPU. In [test_campaign.py](tests/test_campaign.py) una simulazione conta
+  i 4.120 training previsti e i 40 vincitori. Una seconda prova con piccoli
+  grafi sintetici esegue davvero selezione, riaddestramenti e riepilogo.
+- [x] Verificato SIGINT con
+  `python campaign.py --model graphsage --variant base --fold 0 --selection-only --max-runs 1 --output-dir results/campaign-check`.
+  Ripetendo il comando con `--resume`, il candidato 1 è ripartito dal seed 11
+  e ha completato 1000 epoche in 52,410 s. Picco RSS 317,8 MiB. Selezionata
+  l'epoca 773, accuracy di validation 62,96%. Nessuna valutazione sul test
+  reale. Questa directory tecnica è separata dai risultati della campagna.
+- [x] Pilot CPU da 6 epoche per ciascuna combinazione con 1 e 4 thread.
+  Mediane in secondi delle epoche 2–6 sotto. Il confronto dipende dalla macchina.
+
+| Thread | GIN base | GIN +FA | GraphSAGE base | GraphSAGE +FA | RSS processo MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0,079 | 0,120 | 0,051 | 0,094 | 322,7 |
+| 4 | 0,082 | 0,107 | 0,044 | 0,063 | 323,3 |
+
+Comando per ripetere il controllo sostituendo 1 con 4 alla seconda esecuzione
+
+```bash
+python train.py --threads 1 --device cpu --epochs 6 --output-dir results/thread-check
+```
+
+**Stima di scenario.** Se ogni candidato costasse come il pilot della stessa
+variante e durasse 1000 epoche, i soli cicli di training e validation
+richiederebbero circa 103 h con 1 thread o 91 h con 4. La griglia cambia
+profondità, ampiezza, batch e aggregatore. Restano fuori il costo del test
+finale per epoca, il registro e i checkpoint. L'early stopping può accorciare
+i run. Queste cifre non sono limiti garantiti.
+
+- [ ] Concordare budget, dispositivo e thread prima di avviare la campagna
+  descritta nel [README](README.md#campagna-enzymes). Provare CUDA se disponibile.
+- [ ] Dopo la campagna verificare gli output dei dieci fold e confrontarli con
+  la Tabella 2. Riprovare i comandi in un ambiente pulito per la consegna.
+
+## 5. Piano per il parallelismo CPU · 22/12/2026
+
+1. Confrontare lo stesso lavoro con 1, 2, 3, 4, 6 e 8 processi e 1, 2 o 4
+   thread PyTorch per processo, entro le 20 CPU logiche di WSL. Misurare il
+   tempo trascorso per il gruppo di run dopo il riscaldamento. Tenere separati
+   costo di avvio e velocità a regime. Usare soltanto training e validation.
+2. Confrontare le alternative. Aumentare i thread interni ha già mostrato
+   rendimenti decrescenti. I thread Python condividerebbero generatori globali
+   e handler. Suddividere un mini-batch cambierebbe le statistiche di BatchNorm.
+   Preferire processi persistenti per training indipendenti. Distribuire i
+   candidati anche quando si lavora su un solo fold. Evitare più training sulla
+   stessa GPU. Lasciare disponibile l'esecuzione sequenziale.
+3. Tenere nel coordinatore il lock, il caricamento del dataset, la gestione
+   del budget di nuovi run, i vincitori e i passaggi tra fasi. Ogni processo
+   riparte dal seed di ogni singolo training. Isolare i percorsi dei tentativi,
+   identificare le righe della CLI e proteggere gli indici CSV condivisi.
+4. Verificare che Ctrl+C ed eccezioni fermino la coda, che il resume funzioni
+   anche variando il numero di processi e che continui a rilevare configurazioni
+   incompatibili. Conservare il controllo dei thread per processo. Controllare
+   la compatibilità con il manifest sequenziale già presente.
+5. Confrontare a tolleranza zero metriche numeriche, checkpoint, scelta del
+   vincitore e riepiloghi prima e dopo, a parità di thread e ambiente. Provare
+   anche un caso con dropout, un'interruzione reale e run falliti. Documentare
+   comandi, tempi e limiti. Nessuna campagna lunga durante queste prove.
+
+### Esito delle prove di parallelismo
+
+Prima prova esplorativa su quattro varianti, processi già avviati e senza
+registri condivisi. Il vantaggio cresceva fino a 8 processi da un thread.
+Abbiamo quindi misurato l'intera esecuzione su 24 training GIN base, candidati
+1–24, fold 0, seed 11, 6 epoche ciascuno, senza test. Il tempo in secondi
+include avvio, training, validation, checkpoint, log e registri. La verifica
+dei risultati è successiva. Un passaggio per combinazione.
+
+| Processi | 1 thread ciascuno | 2 thread ciascuno | 4 thread ciascuno |
+| ---: | ---: | ---: | ---: |
+| 1 | 19,53 | 22,32 | 18,75 |
+| 2 | — | — | 15,20 |
+| 3 | — | — | 13,00 |
+| 4 | 9,85 | 10,87 | 11,99 |
+| 6 | 9,49 | 10,60 | — |
+| 8 | 10,00 | 11,18 | — |
+| 12 | 11,18 | — | — |
+
+```bash
+python benchmark_parallel.py
+python benchmark_parallel.py --workers 1 4 6 8 --threads 2
+python benchmark_parallel.py --workers 1 2 3 4 --threads 4
+OMP_NUM_THREADS=1 python -m unittest discover -s tests -q
+```
+
+Il tempo più breve osservato corrisponde a **6 processi da 1 thread**.
+I tempi con 4, 6 e 8 sono vicini. A 6 processi il picco RSS individuale
+massimo è 339,2 MiB. La somma dei picchi individuali non misura il consumo
+simultaneo. Non estrapolare il fattore di velocità a tutti i 4.120 training.
+Per preservare i risultati di un run esistente mantenere i suoi thread.
+
+- [x] Confronto di 240 training paralleli con 72 riferimenti sequenziali nelle
+  tre serie. Stesse metriche esclusi i tempi e checkpoint uguali con tolleranza
+  zero all'interno di ogni serie. Il registro globale contiene ogni tentativo
+  una volta. I risultati tecnici sono sotto `results/parallel-benchmark/`.
+- [x] Confronto indipendente con il codice precedente, 12 training ENZYMES
+  di 4 epoche per ciascuno dei tre valori di thread. GIN candidati 1, 18, 65
+  e GraphSAGE 3, 11, 36, entrambi base e FA. Tutti i 36 checkpoint e le 144
+  righe di metriche coincidono, eccetto i tempi. Vedi `results/parallel-reference-t*`
+  e `results/parallel-verified-t*`.
+- [x] 33 test CPU superati. Riepilogo sintetico e stati di modello, Adam e
+  scheduler identici dopo cambi di numero di processi. Verificata propagazione
+  di un'eccezione. In una copia temporanea di `results/campaign-check` il
+  resume ha saltato il candidato 1 già completo. SIGINT ha lasciato i candidati
+  2–4 interrotti con checkpoint leggibili e nessun nuovo run avviato.
+
+### Pulizia delle prove tecniche · 22/12/2026
+
+I percorsi storici delle prove su logging, shuffle, thread e parallelismo sono
+ora interni a `results/verifiche-cpu-20261222.zip`, relativi a `results/`.
+L'archivio locale conserva configurazioni, log, tempi e metriche. I 458 checkpoint
+delle verifiche concluse sono stati eliminati. Il pilot originale e
+`results/campaign-check` restano disponibili con i rispettivi checkpoint.
+Il registro CSV è stato rigenerato. La campagna definitiva deve usare una
+directory distinta da queste prove.

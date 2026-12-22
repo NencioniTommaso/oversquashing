@@ -1,0 +1,156 @@
+"""Identità della campagna e controlli dei singoli run prima di resume e riepilogo."""
+
+import csv
+import hashlib
+import json
+import math
+import platform
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch_geometric
+
+from protocol import MODELS, VARIANTS, digest, protocol, run_config, winner
+
+
+def fingerprint(data):
+    raw = json.dumps(data, sort_keys=True, allow_nan=False).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def new_manifest(device, threads):
+    # Il commit da solo non distingue due versioni con modifiche locali.
+    source = Path(__file__).parent
+    modules = ["dataset.py", "data_split.py", "training.py", "train.py", "protocol.py",
+               "models/gin.py", "models/graphsage.py", "models/fa.py", "models/__init__.py",
+               "campaign.py", "campaign_store.py", "experiment_log.py", "parallel_runs.py"]
+    manifest = {
+        "protocol": protocol(), "device": str(device), "threads": threads,
+        "versions": {"python": platform.python_version(), "torch": str(torch.__version__),
+                     "numpy": np.__version__, "pyg": torch_geometric.__version__},
+        "sources": {name: digest(source / name) for name in modules},
+        "data": {name: digest(Path("data") / name)
+                 for name in ("ENZYMES.zip", "splits/ENZYMES_splits.json")},
+    }
+    if manifest["data"] != manifest["protocol"]["sha256"]:
+        raise ValueError("ZIP o split diversi dal benchmark. Verifica gli SHA-256 nel README.")
+    return dict(manifest, campaign_id=fingerprint(manifest))
+
+
+def read_manifest(root):
+    path = root / "campaign.json"
+    if not path.is_file():
+        raise ValueError(f"Nessuna campagna in {root}. Verifica --output-dir.")
+    data = json.loads(path.read_text())
+    saved = data.pop("campaign_id")
+    if fingerprint(data) != saved:
+        raise ValueError("Manifest della campagna modificato.")
+    return dict(data, campaign_id=saved)
+
+
+def resume_manifest(root, current):
+    """Conserva l'ID precedente solo per la coppia di versioni verificata."""
+    saved = read_manifest(root)
+    if saved == current:
+        return saved
+    pair = [fingerprint(m["sources"]) for m in (saved, current)]
+    approved = json.loads((Path(__file__).parent / "configs/resume_compatibility.json").read_text())
+    # La sola eccezione riguarda il passaggio dal vecchio esecutore a quello
+    # parallelo. Dati, griglia, seed, device, thread e librerie devono coincidere.
+    if pair not in approved or dict(saved, sources=current["sources"],
+                                    campaign_id=current["campaign_id"]) != current:
+        raise SystemExit("Campagna incompatibile. Controlla codice, ambiente, dati, device e thread.")
+    print("Ripresa del manifest sequenziale verificato. Registro i nuovi sorgenti nei run.")
+    return dict(saved, execution_sources=current["sources"])
+
+
+def artifact_hashes(folder):
+    return {f: digest(folder / f) for f in ("config.json", "metrics.csv", "best.pt")}
+
+
+def check_completed(root, folder, manifest, row):
+    """Verifica l'identità del lavoro, anche quando due candidati usano lo stesso seed."""
+    spec = manifest["protocol"]
+    group = row["model"], row["variant"], row["fold"]
+    model, variant, fold = group
+    if model not in MODELS or variant not in VARIANTS or fold not in range(spec["folds"]):
+        raise ValueError(f"Gruppo sconosciuto in {folder}")
+    number, seed = row["candidate"], row["seed"]
+    if not 1 <= number <= len(spec[model]) or seed not in [spec["selection_seed"], *spec["final_seeds"]]:
+        raise ValueError(f"Configurazione o seed sconosciuti in {folder}")
+    candidate = spec[model][number - 1]
+    expected = run_config(manifest, root, group, candidate, seed)
+    config = json.loads((folder / "config.json").read_text())
+    for key, value in expected.items():
+        if key != "output_dir" and config.get(key) != value:
+            raise ValueError(f"{key} incoerente in {folder}")
+    for key in ("stage", "dataset", "monitor", "device", "shuffle_eval"):
+        if row[key] != expected[key]:
+            raise ValueError(f"{key} incoerente nel riepilogo di {folder}")
+    if config["split_sha256"] != manifest["data"]["splits/ENZYMES_splits.json"]:
+        raise ValueError(f"Split diverso in {folder}")
+    if not 1 <= row["best_epoch"] <= row["epochs_run"] <= spec["epochs"]:
+        raise ValueError(f"Epoca non valida in {folder}")
+    if row["stage"] == "selection" and ("test_loss" in row or "test_acc" in row):
+        raise ValueError(f"Test presente in selezione in {folder}")
+    for phase in (["train", "val", "test"] if row["stage"] == "assessment" else ["train", "val"]):
+        if not 0 <= row[phase + "_acc"] <= 1 or not math.isfinite(row[phase + "_loss"]):
+            raise ValueError(f"Metrica non valida in {folder}")
+    if row["artifacts"] != artifact_hashes(folder):
+        raise ValueError(f"File del run mancanti o modificati in {folder}")
+    with (folder / "metrics.csv").open(newline="") as file:
+        epochs = list(csv.DictReader(file))
+    if len(epochs) != row["epochs_run"]:
+        raise ValueError(f"Metriche incomplete in {folder}")
+    criterion = candidate["monitor"]
+    direction = 1 if criterion == "val_acc" else -1
+    expected_best = max(epochs, key=lambda e: (direction * float(e[criterion]), int(e["epoch"])))
+    if int(expected_best["epoch"]) != row["best_epoch"]:
+        raise ValueError(f"Epoca scelta incoerente con {criterion} in {folder}")
+    selected = epochs[row["best_epoch"] - 1]
+    if any(float(selected[key]) != row[key] for key in ("train_acc", "val_loss", "val_acc")):
+        raise ValueError(f"Metriche di selezione incoerenti in {folder}")
+    if row["stage"] == "assessment":
+        best = torch.load(folder / "best.pt", map_location="cpu", weights_only=True)
+        if best["epoch"] != row["best_epoch"] or any(
+            row[key] != best[key] for key in ("val_loss", "val_acc", "test_loss", "test_acc")
+        ):
+            raise ValueError(f"Metriche diverse dal checkpoint in {folder}")
+    return group
+
+
+def completed_runs(root, manifest):
+    # Le chiavi sono (modello, variante, fold). Il CSV è un indice rigenerabile.
+    done = {}
+    for path in root.glob("**/fold-*/seed-*/*/summary.json"):
+        row = json.loads(path.read_text())
+        if row.get("campaign_id") != manifest["campaign_id"]:
+            raise ValueError(f"Run estraneo alla campagna in {path}")
+        if row["status"] in ("INTERRUPTED", "FAILED", "RUNNING"):
+            continue
+        if row["status"] != "COMPLETED":
+            raise ValueError(f"Stato inatteso in {path}")
+        group = check_completed(root, path.parent, manifest, row)
+        key = row["candidate"], row["seed"]
+        records = done.setdefault(group, {})
+        if key in records:
+            raise ValueError(f"Run completato duplicato per {group} {key}")
+        records[key] = row
+    for group, records in done.items():
+        selected_candidate(manifest["protocol"], group, records)
+    return done
+
+
+def selected_candidate(spec, group, records):
+    """Senza l'intera griglia non può esistere alcun risultato di assessment."""
+    selection = [r for r in records.values() if r["stage"] == "selection"]
+    finals = [r for r in records.values() if r["stage"] == "assessment"]
+    if len(selection) != len(spec[group[0]]):
+        if finals:
+            raise ValueError(f"Assessment con selezione incompleta per {group}")
+        return None
+    best = winner(selection)
+    if any(r["candidate"] != best["candidate"] for r in finals):
+        raise ValueError(f"Assessment con un candidato diverso dal vincitore per {group}")
+    return best
