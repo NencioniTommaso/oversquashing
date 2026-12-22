@@ -3,9 +3,11 @@
   "fold": 0,
   "seed": 11,
   "batch_size": 32,
+  "shuffle_eval": true,
   "epochs": 3,
+  "patience": 500,
   "threads": 1,
-  "device": "cpu",
+  "device": "auto",
   "output_dir": "results/pilot",
   "variants": ["base", "fa"],
   "models": {
