@@ -67,6 +67,10 @@ def evaluate(model, loader, device):
 def load_checkpoint(model, path, device):
     """Ripristina pesi e statistiche di BatchNorm per la valutazione."""
     checkpoint = torch.load(path, map_location=device, weights_only=True)
+    # GIN conserva le stesse chiavi per le due semantiche. Verificare solo
+    # le dimensioni dei pesi consentirebbe di valutare il modello sbagliato.
+    if checkpoint.get("operators", "modern") != getattr(model, "operators", "modern"):
+        raise ValueError("Operatori del checkpoint incompatibili con il modello.")
     model.load_state_dict(checkpoint["model"])
     model.to(device)
     model.eval()
@@ -123,7 +127,7 @@ def fit(model, train_loader, val_loader, optimizer, device, run_dir,
                 best_score = score
                 best_epoch = epoch
                 checkpoint = {
-                    "epoch": epoch,
+                    "epoch": epoch, "operators": getattr(model, "operators", "modern"),
                     "train_loss": train_loss,
                     "train_acc": train_acc,
                     "val_loss": val_loss,

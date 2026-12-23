@@ -12,6 +12,7 @@ import torch
 from dataset import load_enzymes, load_splits, make_loaders
 from experiment_log import environment, experiment, logger, write_json
 from models import GIN, GraphSAGE
+from protocol import OPERATORS
 from training import fit
 
 
@@ -31,6 +32,7 @@ def read_config():
     parser.add_argument("--dataset", choices=["ENZYMES"])
     parser.add_argument("--model", choices=["gin", "graphsage"])
     parser.add_argument("--variant", choices=["base", "fa"])
+    parser.add_argument("--operators", choices=OPERATORS)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--output-dir")
     parser.add_argument("--shuffle-eval", action=argparse.BooleanOptionalAction,
@@ -47,6 +49,11 @@ def read_config():
     for key, value in vars(args).items():
         if value is not None and key not in ("config", "model", "variant"):
             config[key] = value
+    config.setdefault("operators", "modern")
+    if config["operators"] not in OPERATORS:
+        parser.error("Operatori sconosciuti nel file di configurazione.")
+    if config["operators"] == "pyg142" and config["output_dir"] == "results/pilot" and not args.output_dir:
+        config["output_dir"] = "results/pilot-pyg142"
     if args.model:
         config["models"] = {args.model: config["models"][args.model]}
     if args.variant:
@@ -62,7 +69,7 @@ def read_config():
     return config
 
 
-def build_model(name, variant, params, device):
+def build_model(name, variant, params, device, *, operators="modern"):
     """Separa gli argomenti dell'architettura da quelli dell'ottimizzazione."""
     if name not in ("gin", "graphsage") or variant not in ("base", "fa"):
         raise ValueError("Modello o variante sconosciuti.")
@@ -73,7 +80,8 @@ def build_model(name, variant, params, device):
         gamma = options.pop("gamma")
 
     architecture = GIN if name == "gin" else GraphSAGE
-    model = architecture(input_dim=21, output_dim=6, use_fa=variant == "fa", **options)
+    model = architecture(input_dim=21, output_dim=6, use_fa=variant == "fa",
+                         operators=operators, **options)
     model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=0)
     scheduler = None
@@ -113,7 +121,8 @@ def run(config, graphs, split, name, variant, device, run_dir, summary, *, stopp
         torch.cuda.reset_peak_memory_stats(device)
 
     params = config["models"][name]
-    model, optimizer, scheduler = build_model(name, variant, params, device)
+    model, optimizer, scheduler = build_model(name, variant, params, device,
+                                               operators=config.get("operators", "modern"))
     train_loader, val_loader, test_loader = make_loaders(
         graphs, split, config["batch_size"], shuffle_eval=config["shuffle_eval"],
         benchmark="campaign_id" in config,

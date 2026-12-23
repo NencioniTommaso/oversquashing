@@ -5,6 +5,7 @@ import json
 from itertools import product
 from pathlib import Path
 
+OPERATORS = ("modern", "pyg142")
 MODELS = ("gin", "graphsage")
 VARIANTS = ("base", "fa")
 BENCHMARK = Path(__file__).parent / "configs/benchmark.json"
@@ -60,6 +61,7 @@ def run_config(manifest, root, group, candidate, seed):
     spec = manifest["protocol"]
     final = seed in spec["final_seeds"]
     return {
+        "operators": manifest.get("operators", "modern"),
         "dataset": spec["dataset"], "models": {model: candidate["params"]}, "variants": [variant],
         "fold": fold, "seed": seed, "batch_size": candidate["batch_size"], "shuffle_eval": True,
         "epochs": spec["epochs"], "patience": spec["patience"], "monitor": candidate["monitor"],

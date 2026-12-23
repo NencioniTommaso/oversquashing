@@ -95,7 +95,7 @@ COLUMNS = [
     "best_epoch", "val_loss", "val_acc", "total_seconds", "process_peak_ram_mib",
     "peak_gpu_mib", "git_commit", "git_dirty", "error",
     "campaign_id", "stage", "candidate", "monitor", "train_acc", "test_loss", "test_acc",
-    "workers", "threads", "pid",
+    "workers", "threads", "pid", "operators",
 ]
 
 
@@ -115,6 +115,7 @@ def registry_row(path, root):
             row.update(status="COMPLETED", dataset=old["dataset"], fold=old["fold"],
                        seed=old["seed"], model=model, variant=variant, device=old["resolved_device"],
                        shuffle_eval=old.get("shuffle_eval", False))
+        row.setdefault("operators", "modern")
         return dict(row, run_dir=relative)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         # Un vecchio file danneggiato non deve bloccare nuovi esperimenti.
@@ -167,7 +168,7 @@ def experiment(config, name, variant):
         "status": "RUNNING", "started_at": start.isoformat(), "dataset": config["dataset"],
         "model": name, "variant": variant, "fold": config["fold"], "seed": config["seed"],
         "shuffle_eval": config["shuffle_eval"],
-        "device": config["device"],
+        "device": config["device"], "operators": config.get("operators", "modern"),
         "workers": config.get("workers", 1), "threads": torch.get_num_threads(), "pid": os.getpid(),
     }
     if "campaign_id" in config:
@@ -175,7 +176,7 @@ def experiment(config, name, variant):
             summary[key] = config[key]
     with log_handlers(run_dir, label):
         timer = perf_counter()
-        logger.info("RUNNING | %s", run_dir)
+        logger.info("RUNNING | %s | operatori %s", run_dir, summary["operators"])
         try:
             write_json(run_dir / "summary.json", summary)
             update_registries(root)

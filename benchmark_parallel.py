@@ -9,6 +9,7 @@ from time import perf_counter
 
 import torch
 
+from protocol import OPERATORS
 from campaign import launch
 from campaign_store import completed_runs, fingerprint, new_manifest
 from experiment_log import write_json
@@ -35,20 +36,24 @@ def compare(reference, measured):
         expected, other = reference[candidate]
         if epochs != expected:
             raise ValueError(f"Metriche diverse per il candidato {candidate}")
-        torch.testing.assert_close(torch.load(path, weights_only=True),
-                                   torch.load(other, weights_only=True), rtol=0, atol=0)
+        actual_state = torch.load(path, weights_only=True)
+        reference_state = torch.load(other, weights_only=True)
+        if actual_state.pop("operators") != reference_state.pop("operators"):
+            raise ValueError(f"Operatori diversi per il candidato {candidate}")
+        torch.testing.assert_close(actual_state, reference_state, rtol=0, atol=0)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, nargs="+", default=[1, 4, 6, 8, 12])
+    parser.add_argument("--operators", choices=OPERATORS, default="modern")
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=6)
     args = parser.parse_args()
     if min(*args.workers, args.threads, args.epochs) <= 0 or args.workers[0] != 1:
         parser.error("Usa valori positivi e inizia con il riferimento sequenziale (1).")
     # Manifest separato. Queste prove tecniche non entrano nella campagna lunga.
-    manifest = new_manifest(torch.device("cpu"), args.threads)
+    manifest = new_manifest(torch.device("cpu"), args.threads, args.operators)
     manifest["protocol"]["epochs"] = args.epochs
     del manifest["campaign_id"]
     manifest["campaign_id"] = fingerprint(manifest)

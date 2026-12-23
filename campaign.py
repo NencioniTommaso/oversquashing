@@ -13,7 +13,7 @@ from campaign_store import (artifact_hashes, completed_runs, new_manifest, read_
 from dataset import load_enzymes, load_splits
 from experiment_log import experiment, write_json
 from parallel_runs import parallel_stage, worker_pool
-from protocol import MODELS, VARIANTS, groups, protocol, run_config
+from protocol import MODELS, OPERATORS, VARIANTS, groups, protocol, run_config
 from train import prepare_run, resolve_device, run
 
 
@@ -25,7 +25,9 @@ def parse_args():
     parser.add_argument("--device", choices=["cpu", "auto", "cuda"], default="cpu")
     parser.add_argument("--threads", type=int, default=1, help="Thread PyTorch per singolo training.")
     parser.add_argument("--workers", type=int, default=1, help="Training CPU indipendenti in parallelo.")
-    parser.add_argument("--output-dir", type=Path, default=Path("results/benchmark"))
+    parser.add_argument("--operators", choices=OPERATORS,
+                        help="Semantica dei layer. In ripresa si legge dal manifest.")
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--selection-only", action="store_true", help="Esclude i tre run finali.")
     parser.add_argument("--max-runs", type=int, help="Limita i nuovi training, senza ridurre la griglia.")
     mode = parser.add_mutually_exclusive_group()
@@ -33,6 +35,9 @@ def parse_args():
     mode.add_argument("--status", action="store_true", help="Controlla i risultati esistenti.")
     mode.add_argument("--resume", action="store_true", help="Salta solo i run completati e verificati.")
     args = parser.parse_args()
+    if args.output_dir is None:
+        folder = "benchmark-pyg142" if args.operators == "pyg142" else "benchmark"
+        args.output_dir = Path("results") / folder
     if args.fold and len(set(args.fold)) != len(args.fold):
         parser.error("Fold ripetuto.")
     if args.workers < 1 or args.threads < 1 or (args.max_runs is not None and args.max_runs < 1):
@@ -106,7 +111,7 @@ def run_stages(args, manifest, scope, done, graphs, splits, pool, workers):
                 target.mkdir(parents=True, exist_ok=True)
                 write_json(target / f"fold-{fold}.json", {
                     "config": candidate, "val_acc": best["val_acc"], "best_epoch": best["best_epoch"],
-                    "campaign_id": manifest["campaign_id"],
+                    "campaign_id": manifest["campaign_id"], "operators": manifest.get("operators", "modern"),
                 })
                 if args.selection_only:
                     break
@@ -137,17 +142,23 @@ def run_stages(args, manifest, scope, done, graphs, splits, pool, workers):
 def main():
     args = parse_args()
     root = args.output_dir
+    operators = args.operators or "modern"
+    if args.resume or args.status:
+        saved = read_manifest(root)
+        operators = saved.get("operators", "modern")
+        if args.operators and args.operators != operators:
+            raise SystemExit(f"Campagna incompatibile: operatori salvati {operators}.")
+    print(f"Operatori: {operators}")
     spec = protocol()
     scope = list(groups(spec, args.model, args.variant, args.fold))
     if args.dry_run:
         report(spec, scope, {}, args.selection_only, args.workers)
         return
     if args.status:
-        saved = read_manifest(root)
         scope = list(groups(saved["protocol"], args.model, args.variant, args.fold))
         report(saved["protocol"], scope, completed_runs(root, saved), args.selection_only, args.workers)
         return
-    manifest = new_manifest(resolve_device(args.device), args.threads)
+    manifest = new_manifest(resolve_device(args.device), args.threads, operators)
     root.mkdir(exist_ok=True, parents=True)
     with (root / ".campaign.lock").open("a") as lock:
         try:

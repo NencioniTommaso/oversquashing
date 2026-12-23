@@ -59,6 +59,10 @@ def main():
     done = completed_runs(root, manifest)
     result = summarize(manifest["protocol"], done, args.model, args.variant)
     result["campaign_id"] = manifest["campaign_id"]
+    result["operators"] = manifest.get("operators", "modern")
+    print("Operatori:", result["operators"])
+    for fold in result["folds"]:
+        fold["operators"] = result["operators"]
     # Una tabella parziale non deve sostituire quella delle quattro serie.
     stem = "-".join(x for x in ("table2", args.model, args.variant) if x)
     write_json(root / f"{stem}.json", result)

@@ -11,7 +11,7 @@ import numpy as np
 import torch
 import torch_geometric
 
-from protocol import MODELS, VARIANTS, digest, protocol, run_config, winner
+from protocol import MODELS, OPERATORS, VARIANTS, digest, protocol, run_config, winner
 
 
 def fingerprint(data):
@@ -19,14 +19,17 @@ def fingerprint(data):
     return hashlib.sha256(raw).hexdigest()
 
 
-def new_manifest(device, threads):
+def new_manifest(device, threads, operators="modern"):
+    if operators not in OPERATORS:
+        raise ValueError(f"Operatori sconosciuti: {operators}")
     # Il commit da solo non distingue due versioni con modifiche locali.
     source = Path(__file__).parent
     modules = ["dataset.py", "data_split.py", "training.py", "train.py", "protocol.py",
                "models/gin.py", "models/graphsage.py", "models/fa.py", "models/__init__.py",
+               "models/pyg142.py",
                "campaign.py", "campaign_store.py", "experiment_log.py", "parallel_runs.py"]
     manifest = {
-        "protocol": protocol(), "device": str(device), "threads": threads,
+        "operators": operators, "protocol": protocol(), "device": str(device), "threads": threads,
         "versions": {"python": platform.python_version(), "torch": str(torch.__version__),
                      "numpy": np.__version__, "pyg": torch_geometric.__version__},
         "sources": {name: digest(source / name) for name in modules},
@@ -46,22 +49,37 @@ def read_manifest(root):
     saved = data.pop("campaign_id")
     if fingerprint(data) != saved:
         raise ValueError("Manifest della campagna modificato.")
+    if data.get("operators", "modern") not in OPERATORS:
+        raise ValueError("Operatori sconosciuti nel manifest.")
     return dict(data, campaign_id=saved)
 
 
+def compatible_sources(saved, current):
+    """Le transizioni ammesse riguardano esclusivamente il calcolo moderno."""
+    operators = saved.get("operators", "modern")
+    if operators != current.get("operators", "modern"):
+        return False
+    if saved["sources"] == current["sources"]:
+        return True
+    if operators != "modern":
+        return False
+    pair = [fingerprint(m["sources"]) for m in (saved, current)]
+    approved = json.loads((Path(__file__).parent / "configs/resume_compatibility.json").read_text())
+    return pair in approved
+
+
 def resume_manifest(root, current):
-    """Conserva l'ID precedente solo per la coppia di versioni verificata."""
+    """Conserva l'ID iniziale solo per transizioni esplicitamente verificate."""
     saved = read_manifest(root)
     if saved == current:
         return saved
-    pair = [fingerprint(m["sources"]) for m in (saved, current)]
-    approved = json.loads((Path(__file__).parent / "configs/resume_compatibility.json").read_text())
-    # La sola eccezione riguarda il passaggio dal vecchio esecutore a quello
-    # parallelo. Dati, griglia, seed, device, thread e librerie devono coincidere.
-    if pair not in approved or dict(saved, sources=current["sources"],
-                                    campaign_id=current["campaign_id"]) != current:
-        raise SystemExit("Campagna incompatibile. Controlla codice, ambiente, dati, device e thread.")
-    print("Ripresa del manifest sequenziale verificato. Registro i nuovi sorgenti nei run.")
+    # Nei manifest precedenti esisteva solo il calcolo moderno. Conserviamo
+    # l'ID e le impronte del run iniziale e verifichiamo il resto senza eccezioni.
+    expected = dict(saved, sources=current["sources"], campaign_id=current["campaign_id"])
+    expected.setdefault("operators", "modern")
+    if expected != current or not compatible_sources(saved, current):
+        raise SystemExit("Campagna incompatibile. Controlla operatori, codice, ambiente, dati, device e thread.")
+    print("Ripresa di una revisione moderna verificata. Registro i nuovi sorgenti nei run.")
     return dict(saved, execution_sources=current["sources"])
 
 
@@ -82,6 +100,12 @@ def check_completed(root, folder, manifest, row):
     candidate = spec[model][number - 1]
     expected = run_config(manifest, root, group, candidate, seed)
     config = json.loads((folder / "config.json").read_text())
+    # Solo i vecchi manifest ammettono file privi della voce operators.
+    fallback = "modern" if "operators" not in manifest else None
+    if fallback:
+        config.setdefault("operators", fallback)
+    if row.get("operators", fallback) != expected["operators"]:
+        raise ValueError(f"Operatori incoerenti nel riepilogo di {folder}")
     for key, value in expected.items():
         if key != "output_dir" and config.get(key) != value:
             raise ValueError(f"{key} incoerente in {folder}")
@@ -113,6 +137,8 @@ def check_completed(root, folder, manifest, row):
         raise ValueError(f"Metriche di selezione incoerenti in {folder}")
     if row["stage"] == "assessment":
         best = torch.load(folder / "best.pt", map_location="cpu", weights_only=True)
+        if best.get("operators", fallback) != expected["operators"]:
+            raise ValueError(f"Operatori incoerenti nel checkpoint di {folder}")
         if best["epoch"] != row["best_epoch"] or any(
             row[key] != best[key] for key in ("val_loss", "val_acc", "test_loss", "test_acc")
         ):

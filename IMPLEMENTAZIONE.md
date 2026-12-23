@@ -243,3 +243,42 @@ delle verifiche concluse sono stati eliminati. Il pilot originale e
 `results/campaign-check` restano disponibili con i rispettivi checkpoint.
 Il registro CSV è stato rigenerato. La campagna definitiva deve usare una
 directory distinta da queste prove.
+
+## 6. Piano di ricostruzione degli operatori PyG 1.4.2 · 23 dicembre 2026
+
+Obiettivo della nota Windows 12. Riprodurre il calcolo di GraphSAGE e GIN
+su grafi omogenei ENZYMES con PyTorch corrente, mantenendo la modalità
+moderna predefinita e preservando i run già completati.
+
+- [x] Fissare i riferimenti per loop, inizializzazione, aggregazioni,
+  pooling e backward dei massimi. Salvare un riferimento numerico moderno.
+- [x] Implementare operatori separati per la semantica 1.4.2. Condividere
+  il generatore FA, l'architettura dei classificatori e il protocollo.
+- [x] Collegare la scelta a pilot, campagne, processi, log, checkpoint e
+  riepiloghi. Separare le directory e rifiutare resume fra modalità.
+- [x] Confrontare valori e gradienti con le formule e con il codice storico
+  su grafi sintetici, inclusi isolati, pareggi, self-loop e batch diversi.
+- [x] Verificare su CPU la griglia, il pilot breve su ENZYMES, i costi, lo
+  stop, la ripresa parallela e la compatibilità moderna a parità di ambiente.
+- [x] Aggiornare README, note Windows e registro con comandi, limiti ed esiti.
+  Nessuna campagna lunga senza budget concordato.
+
+### Risultati delle verifiche CPU
+
+- [Operatori e comandi di verifica](README.md#operatori-pyg-142).
+  La modalità storica ricostruisce i layer del tag 1.4.2 per ENZYMES,
+  con pareggi dei massimi secondo torch_scatter 2.0.4 su CPU.
+- 40 test superati. Confronti esatti con il riferimento su 400 combinazioni
+  per batch sintetico e 400 sul training ENZYMES, in train ed eval.
+  Su 18 combinazioni verificati anche due aggiornamenti di Adam consecutivi.
+- Pilot storico, 3 epoche per modello e variante, 0,441–1,315 s per run,
+  massimo RSS 323,9 MiB. Con 24 training GIN base da una sola epoca,
+  9,36 s con un processo e 10,13 s con due. Parità numerica dei checkpoint.
+  Le misure includono overhead e non dimensionano una campagna lunga.
+- Due SIGINT controllati con due worker e resume. Conservati quattro tentativi
+  interrotti. Chiusura, skip, selezione, assessment e riepilogo verificati anche
+  con una campagna sintetica completa. Riletti 1.500 run moderni di logos e
+  60 checkpoint. Ripresa verificata su copie di entrambe le vecchie revisioni.
+- Log tecnici in `results/verifica-pyg142-20261223.zip`, esclusi dalla consegna.
+  Nessuna campagna storica completa. CUDA non disponibile. Concordare il budget
+  prima del confronto quantitativo. Nessuna modifica ai risultati originali.

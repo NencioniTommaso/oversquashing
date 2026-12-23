@@ -8,6 +8,9 @@ dei dieci fold. Per completare i moduli segui [il piano di implementazione](IMPL
 Per la [campagna ENZYMES](#campagna-enzymes) usa `campaign.py`. Per una prova
 breve su un fold usa `train.py`. Entrambi scrivono nel [registro dei run](#registro-degli-esperimenti).
 
+Per selezionare la [semantica degli operatori](#operatori-pyg-142) usa
+`--operators pyg142`. Senza opzioni una nuova campagna usa `modern`.
+
 ## Percorso di studio con i notebook
 
 I notebook includono gli output. Per eseguirli in VS Code su WSL prepara la
@@ -164,6 +167,176 @@ Nel pilot disattiviamo il dropout in eval. Nella campagna resta attivo al
 livello zero per p > 0 come nel fork. GraphSAGE usa tutti i vicini e riceve l'aggregazione direttamente
 nel costruttore di SAGEConv per compatibilità con PyG 2.7.0. Il pilot usa mean.
 
+### Verifica FA contro il codice pubblicato
+
+[GraphSAGE](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/models/graph_classifiers/GraphSAGE.py#L45-L53)
+e [GIN](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/models/graph_classifiers/GIN.py#L65-L70)
+usano `last_layer_fa`. Per +FA va impostato esplicitamente a vero, perché
+i due YAML pubblicati contengono `false`. L'uguaglianza tra gli ID dei grafi
+è simmetrica. Perciò scambiare i due assi del confronto in [fa.py](models/fa.py)
+lascia invariata la maschera. Per un grafo di n nodi si ottengono n² archi.
+La conversione a interi nel fork serve a ricavare anche valori che poi scarta.
+
+Verifica facoltativa su CPU con le versioni del progetto. Dalla radice del
+repository, con la venv attiva, scarica i due file in una directory temporanea.
+[verify_fa.py](verify_fa.py) ne controlla gli SHA-256 prima di eseguirli.
+Omette solo l'import inutilizzato di SelfAttention in GIN.
+
+```bash
+ref_dir=$(mktemp -d)
+url=https://raw.githubusercontent.com/tech-srl/bottleneck/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/models/graph_classifiers
+curl -fsSL "$url/GIN.py" -o "$ref_dir/GIN.py"
+curl -fsSL "$url/GraphSAGE.py" -o "$ref_dir/GraphSAGE.py"
+python verify_fa.py "$ref_dir"
+# Facoltativo, se sono disponibili i dati e l'intera campagna con i checkpoint
+python verify_fa.py "$ref_dir" --campaign results/graphsage
+```
+
+Il primo comando Python prova le 400 combinazioni di candidato e variante su
+tre grafi sintetici, in train ed eval, con inizializzazione e dropout abbinati.
+Confronta archi per layer, logits, stato dei moduli e gradienti su input e pesi
+a tolleranza zero. Non riaddestra i modelli. Il secondo ripete la prova e
+controlla anche gli archi sui 600 grafi ENZYMES, i file della campagna e
+i 60 checkpoint finali di GraphSAGE sul rispettivo fold di test.
+
+**Limiti del confronto.** In [PyG 1.4.2](https://github.com/pyg-team/pytorch_geometric/blob/1.4.2/torch_geometric/nn/conv/message_passing.py#L202)
+il layer leggeva direttamente `aggr`. In [PyG 2.7.0](https://github.com/pyg-team/pytorch_geometric/blob/2.7.0/torch_geometric/nn/conv/message_passing.py#L125-L140)
+il modulo di aggregazione viene creato nel costruttore. L'assegnazione successiva
+del fork lascia attiva la media. La verifica distingue il fork letterale da
+quello con il modulo di aggregazione richiesto, come nella
+[correzione di Errica](https://github.com/diningphil/gnn-comparison/issues/50#issuecomment-1988223001).
+Con i checkpoint di logos i logits coincidono in 27/60 casi prima della
+correzione (mean) e in 60/60 dopo. L'adattamento avviene solo nel confronto.
+
+**Ambiente storico.** [Uri Alon documenta PyG 1.4.2 su ENZYMES](https://github.com/diningphil/gnn-comparison/issues/5)
+per una prova DiffPool a maggio 2020. Il [file delle dipendenze](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/requirements.txt)
+non fissa la versione per la Tabella 2. A parità di archi FA ci sono due
+differenze concrete rispetto a quella versione.
+
+- [SAGEConv 1.4.2](https://github.com/pyg-team/pytorch_geometric/blob/1.4.2/torch_geometric/nn/conv/sage_conv.py#L52-L79)
+  aggiunge i self-loop mancanti e aggrega dopo una proiezione condivisa.
+  [SAGEConv 2.7.0](https://github.com/pyg-team/pytorch_geometric/blob/2.7.0/torch_geometric/nn/conv/sage_conv.py#L120-L144)
+  aggrega prima della proiezione e aggiunge una proiezione distinta del nodo.
+  La differenza riguarda anche i layer locali e la baseline.
+- [GINConv 1.4.2](https://github.com/pyg-team/pytorch_geometric/blob/1.4.2/torch_geometric/nn/conv/gin_conv.py#L45-L50)
+  rimuove i self-loop prima della somma. Il [cambiamento del 12 giugno 2020](https://github.com/pyg-team/pytorch_geometric/commit/9a7102237837039befbc0ae5a82496b921b20b6c)
+  è successivo alla [prima Tabella 2](https://arxiv.org/pdf/2006.05205v1).
+  Con stati 2, 3, 5 ed epsilon zero si ottiene 10 per ciascun nodo prima
+  della MLP. In PyG 2.7.0 la diagonale resta e si ottengono 12, 13, 15.
+
+I risultati originali di logos descrivono il protocollo moderno con PyG 2.7.0.
+L'uguaglianza degli archi FA non garantisce l'identità delle convoluzioni storiche.
+
+## Operatori PyG 1.4.2
+
+Con `--operators pyg142` il progetto riproduce le operazioni del tag 1.4.2
+usate dal fork per grafi omogenei senza pesi sugli archi. Il runtime rimane
+PyTorch 2.8 e PyG 2.7.0. Si usa la stessa venv per entrambe le modalità.
+Il riferimento storico è motivato dalla [segnalazione di Alon su ENZYMES](https://github.com/diningphil/gnn-comparison/issues/5)
+e dalla cronologia riportata sopra. Restano ignoti i seed storici e le
+versioni esatte dei singoli esperimenti. L'esecuzione CPU con un thread per
+processo è quella verificata. CUDA resta opzionale e può cambiare l'ordine
+delle somme in virgola mobile.
+
+| Operazione | `modern` | `pyg142` |
+|---|---|---|
+| Archi FA | Coppie ordinate con diagonale nell'ultima convoluzione | Identici |
+| GraphSAGE | Due proiezioni separate | Una proiezione prima dell'aggregazione, bias dopo e un loop per nodo in coda a ogni layer |
+| GIN | Mantiene i loop in ingresso | Rimuove i loop prima di sommare, conserva il termine proprio e il parametro epsilon |
+| Massimo di GraphSAGE | Backend di PyG installato | Gradiente al primo massimo, sia per messaggi sia per pooling globale |
+
+In [models/pyg142.py](models/pyg142.py) la matrice GraphSAGE ha forma
+`[input, output]`. Pesi e bias sono uniformi fra $-1/\sqrt{input}$ e
+$1/\sqrt{input}$ come nel [sorgente](https://github.com/pyg-team/pytorch_geometric/blob/1.4.2/torch_geometric/nn/conv/sage_conv.py).
+Nel pilot GraphSAGE passa da 8.838 a 6.118 parametri. GIN resta a 11.838.
+Il conteggio è identico tra base e +FA a parità di configurazione.
+
+Il [pooling storico](https://github.com/pyg-team/pytorch_geometric/blob/1.4.2/torch_geometric/nn/glob/glob.py)
+richiama [scatter_](https://github.com/pyg-team/pytorch_geometric/blob/1.4.2/torch_geometric/utils/scatter.py).
+Per risolvere i pareggi prendiamo come riferimento [il confronto stretto su CPU di torch_scatter 2.0.4](https://github.com/rusty1s/pytorch_scatter/blob/2.0.4/csrc/cpu/reducer.h)
+e [il backward basato sull'indice scelto](https://github.com/rusty1s/pytorch_scatter/blob/2.0.4/csrc/scatter.cpp).
+Con valori uguali [4, 4], il massimo è 4 ma un gradiente unitario torna come
+[1, 0]. `first_max` trova la prima riga vincente per gruppo e feature, poi
+`gather` propaga il gradiente soltanto su quella riga. È rilevante quando
+tutti i nodi ricevono gli stessi messaggi FA. La 1.4.2 azzerava anche i
+massimi inferiori a −10.000. Le somme e le medie mantengono le operazioni
+di [torch_scatter](https://github.com/rusty1s/pytorch_scatter/blob/2.0.4/torch_scatter/scatter.py)
+equivalenti disponibili oggi.
+
+### Prova breve e campagna storica
+
+```bash
+python train.py --operators pyg142 --device cpu --epochs 3 --threads 1
+python campaign.py --operators pyg142 --dry-run
+python campaign.py --operators pyg142 --model graphsage --dry-run
+python campaign.py --operators pyg142 --model gin --dry-run
+```
+
+Il pilot usa solo training e validation. I tre conteggi sono rispettivamente
+4.120, 1.500 e 2.620 training. Per il benchmark tecnico è disponibile
+`python benchmark_parallel.py --operators pyg142 --workers 1 2 --epochs 1`.
+Misura 24 selezioni brevi GIN base e controlla la parità dei checkpoint.
+
+Per una campagna lunga, dopo aver concordato il budget, l'esempio seguente
+avvia entrambe le varianti di GraphSAGE. Imposta i worker secondo le risorse
+disponibili. Usa `--model gin` e un'altra directory per GIN.
+
+```bash
+python campaign.py --operators pyg142 --model graphsage --device cpu --threads 1 --workers 2 --output-dir results/graphsage-pyg142
+```
+
+Per controllare da un'altra shell, poi riprendere **solo dopo uno stop**
+e infine produrre il riepilogo a campagna conclusa, usa rispettivamente
+
+```bash
+python campaign.py --status --model graphsage --workers 2 --output-dir results/graphsage-pyg142
+python campaign.py --resume --operators pyg142 --model graphsage --device cpu --threads 1 --workers 2 --output-dir results/graphsage-pyg142
+python summarize.py --model graphsage --output-dir results/graphsage-pyg142
+```
+
+- Le directory predefinite storiche sono `results/pilot-pyg142` e
+  `results/benchmark-pyg142`. Per le moderne restano `results/pilot` e
+  `results/benchmark`. Con una directory esplicita, `--status` e `--resume`
+  leggono gli operatori dal manifest. Se hai usato il percorso predefinito
+  storico, ripeti `--operators pyg142` per selezionarlo. Ripeti i filtri di
+  modello, variante e fold per mantenere lo stesso perimetro.
+- `operators` compare nel manifest, nel log, nelle configurazioni, nel registro
+  CSV, nei riepiloghi, nei vincitori e nei checkpoint. `pyg` indica sempre
+  la libreria installata. I vecchi run privi del campo sono moderni.
+- Non si può riprendere una campagna con operatori diversi. Il controllo
+  del checkpoint protegge anche GIN, dove le dimensioni dei pesi coincidono.
+  Ogni protocollo ripete la selezione sulla validation. I risultati storici
+  e quelli moderni vanno riportati separatamente.
+
+### Confronto indipendente con i sorgenti storici
+
+Usare la stessa shell e la variabile `ref_dir` della sezione precedente
+[Verifica FA](#verifica-fa-contro-il-codice-pubblicato). Gli otto file
+seguenti sono di sola verifica e non servono per addestrare i modelli.
+
+```bash
+pyg_dir=$(mktemp -d)
+pyg_url=https://raw.githubusercontent.com/pyg-team/pytorch_geometric/1.4.2/torch_geometric
+for module in utils/num_nodes utils/loop utils/sparse nn/inits nn/conv/message_passing nn/conv/sage_conv nn/conv/gin_conv nn/glob/glob; do
+    curl -fsSL "$pyg_url/$module.py" -o "$pyg_dir/$(basename "$module").py" || break
+done
+python verify_fa.py "$ref_dir" --pyg142-dir "$pyg_dir" --train-batch --adam
+```
+
+Lo script controlla gli hash prima di caricare il codice. Risolve gli import
+del tag e usa le vecchie convoluzioni nel fork. La vecchia estensione binaria
+è sostituita da una riduzione di riferimento con `torch.max(dim=0)` per
+ciascun gruppo, indipendente da `first_max`, e `scatter_add_` per le somme.
+Si provano le 400 combinazioni su un batch sintetico e, con `--train-batch`,
+anche sui primi quattro grafi di training del fold 0, in train ed eval.
+Ciascun confronto verifica archi, logits, stato e gradienti con tolleranza
+zero. Con `--adam` confrontiamo anche due passi consecutivi su 18 casi
+storici del fold 0, con batch di training da 32 o 128. Si verificano anche
+i pesi dopo gli aggiornamenti e i momenti di Adam. Le due implementazioni
+usano lo stesso Adam corrente. Non si deduce l'identità di interi training su librerie
+del 2020. L'opzione `--campaign` di `verify_fa.py` è riservata alla verifica
+dei checkpoint moderni di logos descritta sopra.
+
 ## Campagna ENZYMES
 
 Con ambiente e dati preparati come sopra, controlla il piano dalla radice del
@@ -318,10 +491,10 @@ validation e non contiene lo stato completo per ripartire dall'ultimo batch.
 In parallelo vanno ripetuti i training rimasti incompleti. Dopo un arresto
 forzato un tentativo può restare `RUNNING`. Un cambio di protocollo, un
 completamento duplicato o un file incoerente bloccano il riuso. Anche i
-sorgenti devono corrispondere. L'unica transizione ammessa fra versioni
-è quella verificata dal precedente esecutore sequenziale a quello parallelo.
-[La coppia di impronte](configs/resume_compatibility.json) identifica
-esattamente le due revisioni. In questo caso il manifest originario resta
+sorgenti devono corrispondere. Solo per le campagne moderne le
+[coppie di impronte verificate](configs/resume_compatibility.json) consentono
+di riprendere le revisioni sequenziale e parallela precedenti a parità di
+ambiente, griglia, dati, device e thread. Il manifest originario resta
 intatto e i nuovi run salvano gli hash aggiornati in `execution_sources`.
 Per una configurazione diversa usa una nuova directory. Conserva la versione
 dei sorgenti usata all'avvio.
@@ -471,7 +644,8 @@ name, = config["models"]
 variant, = config["variants"]
 device = torch.device("cpu")
 torch.set_num_threads(config["threads"])
-model, _, _ = build_model(name, variant, config["models"][name], device)
+model, _, _ = build_model(name, variant, config["models"][name], device,
+                          operators=config.get("operators", "modern"))
 best = load_checkpoint(model, run_dir / "best.pt", device)
 
 graphs = load_enzymes()

@@ -219,6 +219,8 @@ class CampaignTests(unittest.TestCase):
                 self.assertEqual(log.count("Primo batch test"), int(row["stage"] == "assessment"))
                 key = row["model"], row["variant"], row["seed"], row["candidate"]
                 states[key] = torch.load(folder / "best.pt", weights_only=True)
+                self.assertEqual(states[key].pop("operators"), row["operators"])
+                self.assertEqual(row["operators"], expected["operators"])
             return table, states
 
         table, states = verify(self.root)
@@ -227,6 +229,47 @@ class CampaignTests(unittest.TestCase):
         torch.testing.assert_close(states, checkpoints, rtol=0, atol=0)
         with Path("results/experiments.csv").open(newline="") as file:
             self.assertEqual(len(list(csv.DictReader(file))), 40)
+
+    def test_historical_parallel_resume_and_summary(self):
+        root = Path("results/benchmark-pyg142")
+        args = ["--operators", "pyg142"]
+        self.launch(*args, "--dry-run")
+        self.assertFalse(root.exists())
+        with patch("campaign.run", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.launch(*args, "--max-runs", "1")
+        self.launch(*args, "--resume", "--workers", "2", "--max-runs", "3")
+        self.assertFalse(self.root.exists())
+        manifest = read_manifest(root)
+        self.assertEqual(manifest["operators"], "pyg142")
+        self.assertIn("models/pyg142.py", manifest["sources"])
+        path = ["--output-dir", str(root)]
+        with self.assertRaisesRegex(SystemExit, "incompatibile"):
+            self.launch(*path, "--resume", "--operators", "modern")
+        self.launch(*path, "--resume")
+        self.launch(*path, "--status")
+        with patch("campaign.execute", side_effect=AssertionError):
+            self.launch(*args, "--resume")
+        with (root / "experiments.csv").open() as index:
+            rows = list(csv.DictReader(index))
+        self.assertEqual(len(rows), 21)
+        self.assertEqual(sum(r["status"] == "INTERRUPTED" for r in rows), 1)
+        for row in rows:
+            folder = root / row["run_dir"]
+            self.assertEqual(row["operators"], "pyg142")
+            self.assertEqual(json.loads((folder / "config.json").read_text())["operators"], "pyg142")
+            self.assertIn("operatori pyg142", (folder / "experiment.log").read_text())
+            if row["status"] == "COMPLETED":
+                state = torch.load(folder / "best.pt", weights_only=True)
+                self.assertEqual(state["operators"], "pyg142")
+                self.assertEqual(bool(row["test_acc"]), row["stage"] == "assessment")
+                if row["model"] == "graphsage":
+                    self.assertIn("convs.0.weight", state["model"])
+        with patch.object(sys, "argv", ["summarize.py", *path]):
+            summarize.main()
+        table = json.loads((root / "table2.json").read_text())
+        self.assertEqual(table["operators"], "pyg142")
+        self.assertEqual(len(table["series"]), 4)
+        self.assertTrue(all(f["operators"] == "pyg142" for f in table["folds"]))
 
     def test_worker_failure_is_recorded_and_propagated(self):
         self.spec["gin"][0]["params"]["pooling"] = "invalid"

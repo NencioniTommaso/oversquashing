@@ -4,7 +4,9 @@ import torch.nn as nn
 from torch.nn import functional as F
 from torch_geometric.nn import GINConv, global_add_pool, global_mean_pool
 
+from protocol import OPERATORS
 from .fa import fully_adjacent_edges
+from .pyg142 import GINConv142
 
 
 def _mlp(input_dim, hidden_dim):
@@ -22,8 +24,11 @@ def _mlp(input_dim, hidden_dim):
 class GIN(nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, num_layers=4,
                  train_eps=False, pooling="sum", dropout=0.0, use_fa=False,
-                 benchmark_dropout=False):
+                 benchmark_dropout=False, operators="modern"):
         super().__init__()
+        if operators not in OPERATORS:
+            raise ValueError(f"Operatori sconosciuti: {operators}")
+        self.operators = operators
         if num_layers < 1:
             raise ValueError("Serve almeno una convoluzione GIN.")
         if pooling not in ("sum", "mean"):
@@ -37,10 +42,11 @@ class GIN(nn.Module):
         # Il livello 0 trasforma ogni nodo senza scambiare messaggi.
         self.encoder = _mlp(input_dim, hidden_dim)
         self.heads = nn.ModuleList([nn.Linear(hidden_dim, output_dim)])
+        conv_type = GINConv142 if operators == "pyg142" else GINConv
         self.convs = nn.ModuleList()
         for _ in range(num_layers):
             mlp = _mlp(hidden_dim, hidden_dim)
-            self.convs.append(GINConv(mlp, train_eps=train_eps))
+            self.convs.append(conv_type(mlp, train_eps=train_eps))
             self.heads.append(nn.Linear(hidden_dim, output_dim))
 
     def forward(self, data):
