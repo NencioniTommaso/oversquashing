@@ -3,6 +3,11 @@
 Riproduzione parziale della Tabella 2 di [Alon e Yahav](https://arxiv.org/abs/2006.05205)
 con GIN e GraphSAGE, ciascuna nella versione base e con ultimo layer fully adjacent (+FA).
 
+Il report [Over-squashing e connettività globale in GraphSAGE e GIN su ENZYMES](report/report.pdf)
+documenta la riproduzione di GraphSAGE, la diagnosi dei gradienti e gli esperimenti
+sui fold 3, 7 e 9. Per GIN riporta il protocollo e i risultati pubblicati. I [sorgenti LaTeX e le
+istruzioni di compilazione](report/README.md) sono nella cartella `report/`.
+
 **Stato.** Sono disponibili GIN e GraphSAGE base e +FA, il caricamento di ENZYMES e i controlli
 dei dieci fold. Per completare i moduli segui [il piano di implementazione](IMPLEMENTAZIONE.md).
 Per la [campagna ENZYMES](#campagna-enzymes) usa `campaign.py`. Per una prova
@@ -348,6 +353,125 @@ Il riepilogo produce `epochs.csv` e `final_probe.csv`. Quest'ultimo misura
 il gradiente dei soli grafi con output della ReLU interamente nullo e il
 limite di accuracy a rappresentazioni finali fisse. I pesi di fine training
 possono differire molto dal checkpoint scelto per la valutazione.
+
+### Confronto controllato sul fold 3
+
+`ablation.py` riaddestra da zero il candidato 55 di GraphSAGE +FA
+`pyg142`. Per ciascuno dei seed 21, 22 e 23 esegue quattro condizioni.
+
+| Nome | Unica variazione rispetto a `original` |
+|---|---|
+| `original` | Controllo con tre somme e ReLU |
+| `mean` | Media nella sola convoluzione finale FA, inclusa la diagonale |
+| `clip` | Clipping della norma L2 globale a 1 fra backward e Adam |
+| `leaky` | LeakyReLU con pendenza 0,01 dopo `fc1` |
+
+Servono lo ZIP e gli split descritti sopra. I risultati storici servono
+solo per il controllo aggiuntivo `--verify-original`. I file prodotti
+sono separati da quelli della Tabella 2. Il confronto usa training e
+validation, senza inferenza sul test. L'ordine degli shuffle segue la
+diagnosi precedente. La durata massima è di 1.000 epoche, con patience
+500 e ultimo pareggio sulla massima accuracy di validation.
+
+Su Linux o WSL, dalla radice con il virtualenv CPU attivo, imposta queste
+variabili in ogni shell usata per training, ripresa e verifica dei pesi.
+Sono le impostazioni del confronto CPU locale con logos.
+
+```bash
+export ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python ablation.py --device cpu --workers 12 --epochs 6 --output-dir results/ablation-pilot
+python summarize_ablation.py --output-dir results/ablation-pilot --verify-weights
+```
+
+Per la prova completa esegui il primo comando di seguito. Il secondo
+mostra da un'altra shell l'ultimo salvataggio per seed. Usa il terzo
+solo dopo uno stop, con gli stessi parametri e la stessa directory.
+
+```bash
+python ablation.py --device cpu --workers 12
+python ablation.py --status
+python ablation.py --device cpu --workers 12 --resume
+```
+
+Si può ridurre `--workers` fino a 1, anche alla ripresa. Su CUDA usa
+`--device cuda --workers 1` in una directory distinta. `--device auto`
+risolve il device come in `train.py`. Per il confronto con logos usa CPU.
+Il codice blocca due scrittori nella stessa directory. Salva ogni 10
+epoche modello, Adam, generatore casuale di torch, migliore checkpoint
+e posizione dei CSV. Alla ripresa scarta le righe oltre l'ultimo stato
+salvato e verifica le impronte dei run completi. Uno stop brusco può
+lasciare lo stato `RUNNING` nel file. `--status` legge il registro, senza
+interrogare i processi. Dopo uno stop si riparte con `--resume`.
+
+A fine prova genera la tabella per seed. Per il grafico facoltativo
+installa Matplotlib come per la diagnosi. Il secondo comando aggiunge
+il confronto con i risultati di logos se disponibili localmente.
+
+```bash
+python summarize_ablation.py --verify-weights
+python summarize_ablation.py --verify-weights --verify-original results/graphsage-pyg142 --plot
+```
+
+- `results/ablation/study.json` registra protocollo, dati, hash del codice,
+  ambiente numerico e interventi. Ogni sottocartella `<condizione>/seed-XX`
+  ha `run.json`, `steps.csv`, `epochs.csv`, `resume.pt` e `best.pt`.
+  Per ricaricare un checkpoint usa `StudyModel` con il suo `arm` e i
+  parametri del manifest. Lo `state_dict` da solo non registra la scelta
+  dell'attivazione o della riduzione.
+- `comparison.csv` include la validation al checkpoint, la differenza
+  rispetto allo stesso seed originale in punti percentuali, il training
+  online, i gradienti e la quota di grafi con vettore nullo dopo
+  l'attivazione. `tail_*` riguarda le ultime 50 epoche del singolo run.
+  `common_*` riguarda le ultime 50 epoche dell'intervallo comune ai 12 run.
+  Nei pilot più brevi si usano tutte le epoche disponibili.
+- Il riepilogo verifica integrità, pesi iniziali identici per seed,
+  permutazioni di train e validation, stopping e norme applicate.
+  `--verify-weights` ricalcola la validation sullo stesso device e con
+  lo stesso ordine. `--verify-original` verifica tutte le metriche dei
+  controlli e, se completi, pesi e Adam al checkpoint storico. Un ambiente
+  numericamente diverso può causare differenze anche a parità di seed.
+  `--plot` crea `comparison.png`.
+
+#### Ripetere il confronto sui fold 7 e 9
+
+`--fold` sceglie uno split da 0 a 9. In assenza del flag il valore
+predefinito è 3, con risultati in `results/ablation`. Gli altri fold
+usano `results/ablation-fold-N`. I comandi seguenti usano le stesse
+variabili CPU sopra indicate e mantengono il candidato 55 per tutte le
+condizioni. Avvia un fold alla volta con 12 processi.
+
+```bash
+for fold in 7 9
+do
+  python ablation.py --fold "$fold" --device cpu --workers 12 || break
+done
+python summarize_ablation.py --fold 7 --verify-weights --verify-original results/graphsage-pyg142 --plot
+python summarize_ablation.py --fold 9 --verify-weights --plot
+```
+
+Il controllo originale del fold 7 ha un corrispondente nella campagna
+di riferimento. Sul fold 9 era stato selezionato il candidato 57, con
+media in tutte e tre le convoluzioni. Qui usiamo il 55, con somme in
+tutte le convoluzioni nel controllo e media nella sola ultima per `mean`.
+`--verify-original` segnala la differenza di candidato. `--verify-weights`
+resta applicabile a entrambi i fold, perché riesegue solo la validation
+dei rispettivi checkpoint.
+
+Esempio per il pilot, lo stato della prova completa e la ripresa del fold
+7 dopo un'interruzione. Per il fold 9 sostituisci 7 con 9 anche nel percorso.
+
+```bash
+python ablation.py --fold 7 --workers 12 --epochs 3 --output-dir results/ablation-pilot-fold-7
+python ablation.py --fold 7 --status
+python ablation.py --fold 7 --workers 12 --resume
+```
+
+Se `--output-dir` e `--fold` sono entrambi espliciti, il programma
+controlla la corrispondenza con il manifest esistente. Nel riepilogo
+`first_half_silent` indica la prima epoca con più del 50% di grafi con
+attivazioni tutte nulle e resta vuota se la soglia non è stata superata.
+Un superamento momentaneo da solo non identifica un collasso persistente.
 
 ### Confronto indipendente con i sorgenti storici
 

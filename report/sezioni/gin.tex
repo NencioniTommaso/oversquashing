@@ -1,0 +1,27 @@
+\section{GIN su ENZYMES}\label{sec:gin}
+\subsection{Architettura e trattamento della diagonale}
+La Graph Isomorphism Network (GIN) di Xu et al. \cite{gin} usa la somma per preservare la molteplicità dei vicini. Sotto ipotesi di iniettività dell'aggregazione e della lettura globale, la sua capacità discriminante raggiunge quella del test di Weisfeiler--Lehman di primo ordine. Il suo aggiornamento, prima di eventuali adattamenti della libreria, è
+\begin{equation}
+ x_v^{(\ell)}=\mathrm{MLP}_{\ell}\left((1+\epsilon_\ell)x_v^{(\ell-1)}
+     +\sum_{u\in\mathcal N_\ell(v)\setminus\{v\}} x_u^{(\ell-1)}\right).
+ \label{eq:gin}
+\end{equation}
+Nel benchmark un encoder trasforma le feature iniziali. Si sommano i logit di un classificatore per profondità, incluso il livello iniziale \cite{fork}. Nella variante FA, PyG 1.4.2 rimuove la diagonale prima della somma, mentre PyG 2.7.0 la conserva \cite{oldpyg,newpyg}. Con stati scalari $(2,3,5)$ ed $\epsilon=0$ l'ingresso della MLP è rispettivamente $(10,10,10)$ e $(12,13,15)$. Questo esempio rende verificabile la differenza prima del training.
+
+\subsection{Protocollo e risultati di riferimento}
+La griglia GIN del codice pubblico produce 128 configurazioni, a fronte delle 72 citate in termini generali nell'Appendice C \cite{alon,fork}. Il progetto conserva la griglia del codice (Appendice~\ref{app:repro}). Nella modalità benchmark, se la probabilità è positiva, il dropout della prima testa resta attivo anche in valutazione, come nel fork. Per questo occorre conservare le metriche registrate all'epoca scelta.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+\textbf{GIN su ENZYMES} & \textbf{Base (\%)} & \textbf{\FA{} (\%)} & \textbf{$\Delta$ (punti)}\\
+\midrule
+Alon e Yahav, Tabella 2 \cite{alon,errica} & $59{,}6\pm4{,}5$ & $67{,}7\pm5{,}3$ & $+8{,}1$\\
+Progetto, campagna completa & --- & --- & ---\\
+\bottomrule
+\end{tabular*}
+\caption{Riferimento per la futura riproduzione GIN. Modello e controlli preliminari sono disponibili. Le prove pilota non costituiscono una stima sui dieci fold.}\label{tab:gin}
+\end{table}
+% A campagna conclusa, aggiungere qui il confronto per fold e la discussione.
+

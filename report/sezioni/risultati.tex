@@ -1,0 +1,30 @@
+\section{Risultati di GraphSAGE su ENZYMES}\label{sec:results}
+La Tabella~2 di Alon e Yahav riprende la base da Errica et al. e aggiunge la variante \FA{}~\cite{alon,errica}. Abbiamo riaddestrato entrambe le varianti con gli operatori moderni e ripetuto la procedura per \FA{} con gli operatori storici. Ogni condizione comprende 720 addestramenti di selezione e 30 finali, per un totale di 2\,250.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+\textbf{Fonte e operatori} & \textbf{Base (\%)} & \textbf{\FA{} (\%)} & \textbf{$\Delta$ (punti)}\\
+\midrule
+Alon e Yahav, Tabella 2 \cite{alon} & $58{,}2\pm6{,}0$ & $60{,}8\pm4{,}5$ & $+2{,}6$\\
+Progetto, PyG 2.7.0 & $58{,}17\pm4{,}00$ & $57{,}67\pm4{,}06$ & $-0{,}50$\\
+Progetto, ricostruzione \storico{} & non eseguita & $56{,}94\pm9{,}06$ & ---\\
+\bottomrule
+\end{tabular*}
+\caption{Accuracy di test, media $\pm$ deviazione standard tra le dieci medie di fold. $\Delta$ indica \FA{} meno base nella stessa riga. I risultati locali conservano tutti i riaddestramenti.}\label{tab:main}
+\end{table}
+
+\subsection{Confronto a parità di operatori moderni}
+Arrotondata al decimo, la base moderna raggiunge il 58,2\% pubblicato, con una deviazione standard inferiore di 2 punti. La variante \FA{} moderna resta 3,13 punti sotto il riferimento. Rispetto alla propria base migliora in tre fold, pareggia al centesimo in uno e peggiora negli altri sei (Appendice~\ref{app:fold}). Il segno della differenza media cambia rispetto alla Tabella~2. Con questi dati non si può concludere che FA peggiori sistematicamente GraphSAGE.
+
+\subsection{La maggiore dispersione riguarda la ricostruzione storica}
+Con \storico{} lo scarto dalla media \FA{} pubblicata sale a 3,86 punti e la deviazione standard è circa doppia. Passando da una semantica all'altra cambia il vincitore in ciascuno dei dieci fold. Il confronto include dunque anche l'effetto della selezione. Per misurare il guadagno di FA con \storico{} occorre eseguire la base con gli stessi operatori e una propria ricerca.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.98\linewidth]{selezione}
+\caption{GraphSAGE \FA{} con \storico{}. A sinistra, validation del vincitore col seed 11 (cerchio vuoto) e media dello stesso candidato riaddestrato con tre seed (punto pieno). A destra, test per seed e media del fold. Le bande evidenziano i due fold in cui ha vinto il candidato 55.}\label{fig:fold}
+\end{figure}
+
+I fold 3 e 7 scendono rispettivamente al 37,78\% e al 42,78\% sul test. La Figura~\ref{fig:fold} mostra che già sulla stessa validation i loro vincitori perdono oltre 30 punti in media al riaddestramento. Questo suggerisce di esaminare la selezione prima di attribuire il divario a una diversa difficoltà dei grafi di test.

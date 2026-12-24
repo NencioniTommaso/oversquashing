@@ -1,0 +1,34 @@
+\section{Risultati per fold e dispersione}\label{app:fold}
+\begin{table}[!htbp]
+\centering\small
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{\textbf{Base moderna}} &\multicolumn{2}{c}{\textbf{\FA{} moderna}} &\multicolumn{5}{c}{\textbf{\FA{} con operatori 1.4.2}}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-10}
+\textbf{Fold} & ID & Media & ID & Media & ID & Seed 21 & Seed 22 & Seed 23 & Media\\
+\midrule
+\righe{fold}
+\bottomrule
+\end{tabular*}
+\caption{Accuracy di test in percentuale. ID è la posizione nella griglia del vincitore sul validation set del fold. Ogni media usa i tre seed finali. I fold sono numerati da 0 come nel codice.}\label{tab:fold}
+\end{table}
+\subsection{Scomposizione descrittiva}
+Nella campagna \storico{} separiamo i fold dove ha vinto il 55 (gruppo $A$, peso $p=2/10$) dagli altri (gruppo $B$). Per le medie $\mu_A,\mu_B$ e le deviazioni standard $\sigma_A,\sigma_B$ interne ai due gruppi, la scomposizione della varianza totale dà
+\begin{align}
+ \sigma^2 &=
+ \underbrace{p\sigma_A^2+(1-p)\sigma_B^2}_{\text{entro i gruppi}}+
+ \underbrace{p(1-p)(\mu_A-\mu_B)^2}_{\text{tra i gruppi}}\nonumber\\
+ &\simeq 12{,}61+69{,}44=82{,}05 \quad\text{punti percentuali al quadrato}.
+\end{align}
+Le medie sono 40,28\% e 61,11\%. Il rapporto $69{,}44/82{,}05\simeq84{,}6\%$ misura la separazione fra gruppi definiti dopo aver osservato i dati. Fold, vincitore e realizzazione casuale della selezione sono associati. Questa percentuale non identifica un effetto causale del candidato.
+
+\subsection{Cosa si può dedurre dai soli dati pubblicati}
+Per dieci valori con media $\bar t$ e dispersione definita in \eqref{eq:metrics}, se il minimo dista $d$ dalla media, gli altri nove scarti sommano $d$. Per Cauchy--Schwarz la somma dei loro quadrati è almeno $d^2/9$. Ne segue
+\[
+ 10\sigma^2\ge d^2+d^2/9 \quad\Longrightarrow\quad
+ \min_f t_f\ge\bar t-3\sigma .
+\]
+Per il risultato pubblicato $60{,}8\pm4{,}5$ il limite è 47,3\%, circa 47,1\% consentendo l'arrotondamento al decimo. I due fold locali più deboli scendono sotto entrambi i limiti. Assumendo la stessa definizione di dispersione, il riepilogo degli autori esclude medie di fold altrettanto basse. Resta compatibile con singoli seed deboli compensati dagli altri due.
+
+\tema{Controllo sulla selezione.} Con seed 11, il 55 raggiunge il 100\% di training in dieci fold su dieci con la base moderna, in uno con \FA{} moderna e in tre con \FA{} storica. Il 57 raggiunge il 100\% in tutti e dieci i fold in ciascuna condizione. È un confronto su un solo seed di selezione.

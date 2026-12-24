@@ -1,0 +1,36 @@
+\section{Dati e protocollo sperimentale}\label{sec:protocollo}
+\subsection{ENZYMES e partizioni}
+ENZYMES raccoglie 600 grafi di proteine, 100 per ciascuna delle sei classi enzimatiche \cite{tu}. Il compito assegna un'etichetta a ciascun grafo. Nei file usati contiamo 19\,580 nodi, inclusi 106 isolati, e 37\,282 collegamenti non orientati. Ogni nodo ha tre indicatori della categoria e 18 attributi numerici. Manteniamo anche gli isolati, che partecipano al pooling e ricevono messaggi nello strato FA.
+
+Usiamo i dieci split pubblici di Errica et al. \cite{splits}. Ogni fold esterno riserva 60 grafi al test. Dei 540 rimanenti, 54 servono per la validation e 486 per il training. Nessun grafo di test partecipa alla selezione nel proprio fold.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,box/.style={align=center,inner sep=0pt,text width=3.5cm,minimum height=1.2cm,draw},
+  link/.style={-{Stealth[length=2mm]},semithick}]
+\node[box] (a) at (0,0) {\textbf{Partizione}\\486\,/\,54\,/\,60 grafi};
+\node[box] (b) at (4.02,0) {\textbf{Selezione}\\72 candidati, seed 11};
+\node[box] (c) at (8.04,0) {\textbf{Riaddestramento}\\seed 21, 22, 23};
+\node[box] (d) at (12.06,0) {\textbf{Test del fold}\\media dei tre seed};
+\draw[link] (a)--(b);\draw[link] (b)--(c);\draw[link] (c)--(d);
+\end{tikzpicture}
+\caption{Procedura per un fold e una variante di GraphSAGE. La selezione riparte da zero per ogni coppia di fold e variante. La media finale assegna lo stesso peso ai dieci fold.}
+\end{figure}
+
+\subsection{Selezione e riaddestramento}
+L'Appendice C di Alon e Yahav \cite{alon} descrive una ricerca a griglia seguita da tre addestramenti indipendenti del modello scelto. Gli identificativi numerici dei seed sono scelte locali. Applichiamo la procedura del codice di riferimento \cite{fork} in tre passaggi.
+\begin{enumerate}
+\item \tema{Ricerca.} Incrociamo 3 o 5 strati, 32 o 64 canali, tre aggregazioni, tre learning rate ($10^{-4},10^{-3},10^{-2}$) e due criteri di arresto. Per ciascuno dei 72 candidati minimizziamo la cross-entropy con Adam \cite{adam}, batch da 32 grafi e nessun decadimento dei pesi.
+\item \tema{Checkpoint.} Salviamo i pesi con la migliore accuracy o la minore loss di validation. A parità prevale l'ultima epoca e riparte il conteggio di pazienza. Il limite è 1\,000 epoche, con arresto dopo 500 epoche senza miglioramento o pareggio.
+\item \tema{Valutazione.} Vince la maggiore accuracy di validation al checkpoint, anche per chi monitora la loss. A parità esatta prevale l'ID maggiore. Riaddestriamo da zero sullo stesso training. Come nel fork, a ogni epoca passiamo da training a test e poi a validation. Riportiamo il test dell'epoca scelta sulla sola validation.
+\end{enumerate}
+
+\subsection{Unità di analisi}
+Sia $t_{fs}$ la percentuale di grafi di test classificati correttamente nel fold $f$ con seed $s$. Con $S=\{21,22,23\}$ calcoliamo la media e la deviazione standard tra fold secondo le formule
+\begin{equation}
+ t_f=\frac13\sum_{s\in S}t_{fs},\qquad
+ \bar t=\frac1{10}\sum_{f=0}^9 t_f,\qquad
+ \sigma=\sqrt{\frac1{10}\sum_{f=0}^9(t_f-\bar t)^2}.
+ \label{eq:metrics}
+\end{equation}
+I tre seed condividono il test del fold e i training dei diversi fold si sovrappongono. Il simbolo $\pm$ indica la dispersione tra fold. Per stimare un intervallo di confidenza sulla differenza tra varianti occorrerebbe tenere conto di queste dipendenze.

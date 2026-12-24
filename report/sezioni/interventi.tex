@@ -1,0 +1,35 @@
+\section{Esperimenti di stabilità}\label{sec:ablation}
+\subsection{Dalla scala dei messaggi a tre interventi}
+Per il candidato 55 con \storico{}, fissiamo i pesi e indichiamo con $r_G=\sum_{u\in V} W x_u^{(2)}$ la somma dei messaggi dell'ultimo strato. Con $n=|V|$, i due aggregati FA sono
+\begin{equation}
+ m_v^{\mathrm{somma}}=r_G+b,\qquad
+ m_v^{\mathrm{media}}=\frac{r_G}{n}+b .
+ \label{eq:scale}
+\end{equation}
+La scala del termine prima del bias cambia in proporzione alla dimensione del grafo. Sui tre checkpoint del fold 3 la media riduce di un fattore tra 32 e 34 la radice della media dei quadrati (RMS) del terzo blocco dopo il pooling. L'effetto sulla loss cambia segno tra seed (Appendice~\ref{app:probes}). Per distinguere l'effetto immediato da quello sull'apprendimento abbiamo riaddestrato il modello cambiando un solo elemento alla volta.
+
+\begin{itemize}
+\item \tema{Media FA.} Sostituiamo la somma con la media solo nell'ultimo strato, conservando i due strati locali additivi. Il candidato 57 usa invece la media ovunque.
+\item \tema{Clipping.} Prima di Adam limitiamo a 1 la norma globale del gradiente $g$, riscalandolo come $g/\max(1,\lVert g\rVert_2)$ \cite{clip}. La soglia è esplorativa.
+\item \tema{LeakyReLU.} Sostituiamo la ReLU del classificatore con $\phi(z)=\max(z,0{,}01z)$ per coordinata \cite{leaky}. La pendenza sul semiasse negativo consente il passaggio del gradiente anche quando tutte le preattivazioni sono negative.
+\end{itemize}
+
+\subsection{Disegno appaiato e risultati}
+Per il candidato 55 incrociamo tre fold (3, 7 e 9), tre seed (21, 22 e 23) e quattro condizioni, inclusa l'originale, per 36 run. A parità di fold e seed abbiniamo pesi iniziali e ordine dei batch nelle epoche condivise. Restano invariati ottimizzatore, arresto e selezione del checkpoint. Il fold 9 è un confronto scelto a posteriori perché nella campagna aveva vinto il 57. Qui usiamo il 55 anche sul 9. Il test rimane escluso da tutte queste prove.
+
+\begin{table}[!htbp]
+\centering\small
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Validation (\%)}} & \multicolumn{3}{c}{\textbf{Train finale (\%)}} & \multicolumn{3}{c}{\textbf{$h=0$ finale (\%)}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+\textbf{Condizione} & F3 & F7 & F9 & F3 & F7 & F9 & F3 & F7 & F9\\
+\midrule
+\righe{interventi}
+\bottomrule
+\end{tabular*}
+\caption{Media dei tre seed per fold. La validation si riferisce al checkpoint scelto. Le altre colonne misurano il training online e la quota di vettori nulli nelle ultime 50 epoche effettive di ciascun run. Le finestre possono quindi iniziare in epoche diverse.}\label{tab:ablation}
+\end{table}
+
+Media FA e LeakyReLU migliorano la validation media in tutti e tre i fold. Sul fold 3 la loro distanza di 1,85 punti equivale in media a un solo grafo. Il clipping a 1 peggiora la validation in ogni fold. Un limite così basso può comprimere anche gradienti utili durante l'avvio. Per attribuirgli questo effetto servirebbe confrontare più soglie.

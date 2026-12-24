@@ -1,0 +1,18 @@
+\section{Le 36 traiettorie degli interventi}\label{app:detail}
+Per ogni coppia di fold e seed abbiniamo inizializzazione e ordine dei batch. Le quattro condizioni usano la stessa regola di arresto per accuracy di validation.
+
+\begin{table}[!htbp]
+\centering\small
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.015}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rlrrrrrrrr@{}}
+\toprule
+\textbf{Fold} &\textbf{Condizione} &\textbf{Seed} &\textbf{Epoche} &\textbf{Scelta} &\textbf{Val.} &\textbf{Max} &\textbf{Train$_{50}$} &\textbf{Nulli$_{50}$} &\textbf{$E_{>50}$}\\
+\midrule
+\righe{dettaglio}
+\bottomrule
+\end{tabular*}
+\caption{«Scelta» indica l'epoca salvata. Val. e Max sono le accuracy percentuali di validation al checkpoint e di picco sul training. Train$_{50}$ e Nulli$_{50}$ misurano l'accuracy di training e la percentuale di grafi con $h=0$ nella finestra finale. $E_{>50}$ conta le epoche dell'intero run in cui oltre il 50\% dei grafi ha $h=0$.}\label{tab:detail}
+\end{table}
+
+Sul fold 9 con media FA e seed 21 il modello raggiunge il 100\% di training, sceglie l'epoca 512 sulla validation e termina al 20,51\% di training. Il solo valore finale nasconderebbe l'apprendimento precedente.

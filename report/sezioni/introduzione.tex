@@ -1,0 +1,34 @@
+\begin{abstract}
+Studiamo l'effetto di uno strato finale \emph{fully adjacent} nella classificazione di grafi con GraphSAGE e GIN su ENZYMES. Per GraphSAGE ripetiamo gli esperimenti di Alon e Yahav. Con gli operatori moderni di PyTorch Geometric, la differenza di accuracy rispetto alla base è di $-0{,}50$ punti percentuali, contro i $+2{,}6$ pubblicati. Ricostruendo gli operatori della versione 1.4.2, la variante fully adjacent raggiunge il $56{,}94\pm9{,}06\%$ sul test. Quattro dei trenta riaddestramenti restano sotto il 39\% anche sul training. L'analisi dei gradienti motiva tre interventi esplorativi. La media nell'ultimo strato e LeakyReLU migliorano la validation sui tre fold studiati. Per GIN presentiamo il protocollo e i risultati pubblicati in attesa di completare la campagna.
+\end{abstract}
+
+\section{Il collo di bottiglia nei messaggi}
+Una rete neurale su grafi (GNN) aggiorna lo stato di ogni nodo aggregando i messaggi dei vicini. Dopo $L$ strati locali l'informazione può arrivare da nodi distanti al più $L$ archi. Anche quando il cammino esiste, il numero di sorgenti può crescere rapidamente con la distanza. Se molti segnali indipendenti attraversano pochi nodi con rappresentazioni di dimensione fissa, i dettagli necessari al compito possono andare persi. Alon e Yahav chiamano questo fenomeno \emph{over-squashing} \cite{alon}.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1.25cm,font=\small]
+\foreach \x/\titolo in {0/{A\quad Ultimo strato locale},8/{B\quad Ultimo strato FA}}{
+  \begin{scope}[xshift=\x cm]
+    \node[anchor=west,font=\small] at (-.3,1.30) {\titolo};
+    \foreach \i/\xx/\yy in {1/0/.66,2/0/-.70,3/1.35/0,4/2.5/-.69,5/2.7/.63,6/3.96/0,7/5.24/.61,8/5.24/-.73}
+      \coordinate (v\i) at (\xx,\yy);
+    \foreach \a/\b in {1/3,2/3,3/4,3/5,4/5,4/6,5/6,6/7,6/8}
+      \draw[black!35,line width=.7pt] (v\a)--(v\b);
+    \ifnum\x>0
+      \foreach \i in {1,2,3,4,5,8}
+        \draw[line width=.85pt,-{Stealth[length=1.7mm]},shorten >=3pt]
+          (v\i) to[bend left=12] (v7);
+    \fi
+    \draw[line width=1.1pt,-{Stealth[length=1.8mm]},shorten >=3pt] (v6)--(v7);
+    \foreach \i in {1,...,6,8} \fill (v\i) circle[radius=2.8pt];
+    \draw[fill=white,thick] (v7) circle[radius=3.7pt] node[right=3pt] {$v$};
+  \end{scope}}
+\end{tikzpicture}
+\caption{Le frecce indicano i messaggi in ingresso al nodo $v$. Gli archi grigi mostrano il grafo di partenza. Per leggibilità si omettono gli autoarchi e i messaggi verso gli altri nodi.}\label{fig:fa}
+\end{figure}
+
+L'intervento \emph{fully adjacent} (FA) preserva i primi strati locali e crea cammini diretti nell'ultimo. La domanda sperimentale è se questa modifica migliori la classificazione di interi grafi. Un aumento dell'accuracy sarebbe compatibile con un migliore scambio di informazioni a distanza. Cambiano però anche il numero di messaggi e la loro scala. Per distinguere questi effetti confrontiamo prima le prestazioni di test, poi studiamo come la rete apprende sui singoli split.
+
+\subsection{Perché ENZYMES è un confronto informativo}
+Nella Tabella~2 di Alon e Yahav il modello \emph{No Struct}, che ignora gli archi, raggiunge il $65{,}2\pm6{,}4\%$ e supera entrambe le versioni di GraphSAGE \cite{alon,errica}. GIN con FA arriva al 67,7\%. Migliorare la propria base e superare un modello privo di struttura sono quindi obiettivi distinti. Studiamo il primo per GraphSAGE e definiamo il confronto per GIN nella Sezione~\ref{sec:gin}.

@@ -318,3 +318,102 @@ nessuna modifica ai sorgenti della campagna né uso delle etichette di test.
 - Dati locali in `results/gradients/`, resoconto in `analisi.md` e grafico
   in `gradients.png`. Prossima prova proposta, dopo accordo sul budget,
   confrontare riaddestramenti appaiati variando solo la riduzione finale.
+
+## 8. Piano degli esperimenti controllati · 24 dicembre 2026
+
+**Domanda.** A parità di pesi iniziali, split e sequenza dei batch, quali
+interventi evitano il blocco visto nella nota 13 e consentono di apprendere?
+Esperimento esplorativo su ENZYMES, fold 3, GraphSAGE +FA pyg142, candidato
+55 con seed 21, 22 e 23. I tre riaddestramenti per braccio partono da zero.
+Le quattro condizioni sono fissate prima del pilot.
+
+| Condizione | Ultima convoluzione | Gradiente passato ad Adam | Attivazione dopo fc1 |
+|---|---|---|---|
+| original | add | invariato | ReLU |
+| mean | mean | invariato | ReLU |
+| clip | add | norma L2 globale al massimo 1 | ReLU |
+| leaky | add | invariato | LeakyReLU, pendenza negativa 0,01 |
+
+La soglia 1 è una prova di clipping deciso rispetto alle norme iniziali
+di migliaia osservate nella diagnosi. La pendenza 0,01 mantiene una derivata
+piccola sul semiasse negativo. Entrambe sono scelte esplorative fisse.
+Nessuna ricerca di soglie, nessun accesso al test per le metriche.
+
+- [x] Isolare il codice dalla campagna. Mantenere primi due layer add,
+  Adam a 0,001, batch 32, massimo 1000 epoche e patience 500. Checkpoint
+  per validation accuracy con ultimo pareggio. Simulare lo shuffle del test.
+- [x] Registrare per passo norme prima e dopo il clipping, aggiornamento,
+  grafi senza preattivazioni positive e grafi realmente a zero dopo
+  l'attivazione. Conservare log, impronte, tempi, memoria, best e ripresa.
+- [x] Testare interventi, identità del controllo, pairing e ripresa.
+  Fare un pilot dei 12 casi, misurare il costo e decidere dove eseguirli.
+- [x] Confrontare i seed individualmente su accuracy di validation al
+  checkpoint e andamento del training. Riportare massimo, ultime 50 epoche
+  e finestre di pari durata. Verificare le repliche contro i log di logos.
+- [x] Documentare comandi, dati, grafici e limiti. Nessuna modifica alle
+  tabelle della campagna o ai risultati degli autori.
+
+### Esito delle quattro condizioni
+
+Pilot di sei epoche e successiva esecuzione completa in locale con
+`ablation.py`, 12 processi CPU e un thread ciascuno. Riepilogo con
+`summarize_ablation.py --verify-weights --verify-original results/graphsage-pyg142 --plot`.
+9.490 epoche, 151.840 passi, circa 13 minuti, picco per processo 355 MiB.
+Superati 50 test, inclusi i sei di `tests/test_ablation.py`. Verificati
+i 12 checkpoint sulla validation e tutte le metriche dei tre controlli
+contro logos. Confermate le misure dei 31.552 batch della diagnosi precedente.
+
+| Condizione | Val. seed 21 | Val. seed 22 | Val. seed 23 | Val. media | Train medio ep. 453–502 | Train medio ultime 50 epoche |
+|---|---:|---:|---:|---:|---:|---:|
+| original | 25,93% | 72,22% | 24,07% | 40,74% | 43,47% | 19,41% |
+| mean | 72,22% | 70,37% | 66,67% | 69,75% | 99,997% | 18,67% |
+| clip | 24,07% | 29,63% | 18,52% | 24,07% | 18,38% | 18,36% |
+| leaky | 68,52% | 70,37% | 64,81% | 67,90% | 62,90% | 86,64% |
+
+La validation usa il checkpoint scelto per seed. Il training è online.
+Con mean tutti raggiungono il 100% sul training ma poi crollano. La quota
+di grafi a zero supera il 50% alle epoche 918, 686 e 782. LeakyReLU evita
+il blocco nei tre run, pur mostrando oscillazioni. La soglia di clipping
+provata peggiora i tre risultati di validation. Un solo fold scelto a
+posteriori permette una diagnosi circoscritta. Nessuna valutazione di test.
+
+Risultati locali in `results/ablation/`, dettaglio nella nota Windows 14.
+Prossimo controllo proposto, previa definizione del budget, ripetere sul fold 7.
+
+## 9. Estensione ai fold 7 e 9
+
+Ripetere le quattro condizioni della sezione 8 senza modificare il candidato
+55, i tre seed o le regole di arresto. Il fold 7 aveva lo stesso vincitore
+55 del fold 3. Per il confronto scegliamo il fold 9 sulla base del training
+storico del candidato selezionato, al 100% nelle ultime 50 epoche per i tre
+seed. Quel candidato era il 57, con media in tutti i layer. Il nuovo controllo
+55 sul fold 9 è quindi un riaddestramento, senza un log di assessment storico
+direttamente confrontabile. Non si scelgono condizioni in base al test.
+
+- [x] Selezione esplicita del fold, isolamento di log e checkpoint, pilot.
+- [x] Esecuzione dei 24 run CPU. Verifica delle permutazioni, della ripresa,
+  dei checkpoint su validation e dei controlli storici disponibili.
+- [x] Confronto tra fold per seed e condizione, grafici e note di studio.
+
+**Esito.** Eseguiti i pilot e i 24 training in locale, circa 24 minuti
+complessivi per i due gruppi da 12 processi CPU. 18.302 epoche e 292.832
+passi. I primi tre passaggi completi di ciascun run coincidono con i
+rispettivi pilot. Superati 53 test, verificati i 24 checkpoint sulla
+validation. Sul 7 coincidenza dei controlli storici per tutte le epoche
+e per pesi e Adam al checkpoint. Sul 9 controllo indipendente con il
+modello originale per le tre epoche del pilot, su tutti e tre i seed.
+
+| Condizione | Val. fold 7 | Val. fold 9 | Train finale fold 7 | Train finale fold 9 |
+|---|---:|---:|---:|---:|
+| Originale | 50,00% | 37,65% | 18,79% | 17,88% |
+| Media FA | 80,86% | 62,35% | 79,11% | 73,50% |
+| Clipping 1 | 28,40% | 24,69% | 20,90% | 19,57% |
+| LeakyReLU | 77,16% | 65,43% | 71,66% | 85,29% |
+
+Medie sui tre seed. Validation al checkpoint scelto, training nelle
+ultime 50 epoche. Sul fold 9 il candidato 57 storico aveva 65,43% di
+validation media. È una configurazione distinta dalle quattro qui sopra.
+I comandi nel README usano `--fold`. Risultati separati nelle directory
+`results/ablation-fold-7` e `results/ablation-fold-9`. Analisi nella nota
+Windows 15 e in `results/ablation-comparison/analisi.md`. Nessun nuovo
+forward sul test. L'analisi resta esplorativa su fold scelti a posteriori.

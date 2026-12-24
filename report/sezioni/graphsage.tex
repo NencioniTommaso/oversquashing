@@ -1,0 +1,33 @@
+\section{GraphSAGE e connettività globale}\label{sec:arch}
+\subsection{Dal nodo alla classificazione del grafo}
+GraphSAGE apprende una funzione di aggregazione riutilizzabile su nodi mai osservati. Nell'algoritmo originale, Hamilton et al. campionano vicini, concatenano lo stato del nodo con l'aggregato e normalizzano la nuova rappresentazione \cite{sage}. Riproduciamo l'adattamento alla classificazione di grafi del benchmark di Errica et al. e del codice di Alon e Yahav \cite{errica,fork}. Usiamo l'intero vicinato, senza normalizzazione $\ell_2$ a ogni livello.
+
+Dato un grafo $G=(V,E)$, sia $x_v^{(0)}\in\R^{21}$ il vettore iniziale del nodo $v$. A ogni livello $\ell$ indichiamo con $\mathcal N_\ell(v)$ le sorgenti degli archi che terminano in $v$. La base usa gli archi osservati in tutti gli strati. Nella variante \FA{} definiamo
+\begin{equation}
+ E_\ell =
+ \begin{cases}
+ E & 1\leq\ell<L,\\
+ V\times V & \ell=L.
+ \end{cases}
+ \label{eq:fa}
+\end{equation}
+La diagonale è inclusa. L'operazione non introduce pesi e produce $\sum_i |V_i|^2$ archi in un batch di grafi disgiunti. La maschera usata per costruirli confronta tutte le coppie di nodi del batch e conserva solo quelle dello stesso grafo. Con due grafi da 2 e 3 nodi si ottengono quindi $4+9=13$ coppie su 25 possibili.
+
+\subsection{Due definizioni della convoluzione}
+L'insieme degli archi da solo lascia indeterminato il trattamento del nodo centrale. Con vettori colonna $x_u=x_u^{(\ell-1)}$ e $\agg$ scelto fra somma, media e massimo per coordinata, le due versioni di PyTorch Geometric (PyG) \cite{pyg,oldpyg,newpyg} calcolano
+\begin{align}
+ m_v^{\mathrm{mod}} &= W_n\,\agg_{u\in\mathcal N_\ell(v)} x_u + W_r x_v + b,
+       \label{eq:mod}\\
+ m_v^{\mathrm{1.4.2}} &= \agg_{u\in\mathcal N_\ell(v)\cup\{v\}} (W x_u) + b .
+       \label{eq:old}
+\end{align}
+In \eqref{eq:mod} il nodo conserva una proiezione propria anche quando partecipa all'aggregazione FA. In \eqref{eq:old} ogni nodo ha un solo autoarco. Tutti i nodi del grafo ricevono quindi lo stesso vettore nell'ultimo strato FA, in aritmetica esatta. La modalità \storico{} ricostruisce la seconda regola sul runtime moderno. La versione 1.4.2 è documentata per una prova degli autori su ENZYMES con DiffPool \cite{issue}. La sua attribuzione a ogni run della Tabella~2 resta da verificare.
+
+\subsection{Lettura e classificatore}
+Per somma e media poniamo $x_v^{(\ell)}=m_v$. Per il massimo applichiamo anche una trasformazione affine condivisa tra livelli seguita da ReLU. Il pooling globale prende il massimo per coordinata sugli stati concatenati di tutti i livelli. Indicando la concatenazione con $\Vert$, otteniamo
+\begin{equation}
+ p_G=\max_{v\in V}\left[x_v^{(1)}\Vert\cdots\Vert x_v^{(L)}\right],
+ \qquad a_G=W_2\,\relu(W_1p_G+b_1)+b_2 .
+ \label{eq:head}
+\end{equation}
+Con tre strati da 64 canali, $p_G\in\R^{192}$ conserva due blocchi locali e un blocco finale. Il classificatore li combina in 64 unità nascoste e produce sei logit $a_G\in\R^6$.

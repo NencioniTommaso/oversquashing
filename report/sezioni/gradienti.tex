@@ -1,0 +1,23 @@
+\section{Dove si interrompe il gradiente}\label{sec:grad}
+\subsection{Una previsione verificabile sul classificatore}
+Per il singolo grafo poniamo $z=W_1p_G+b_1$, $h=\relu(z)$ e $\delta=\softmax(a_G)-e_y$, dove $e_y$ codifica la classe corretta. Per la cross-entropy $\mathcal L=-\log\softmax(a_G)_y$ la regola della catena applicata a \eqref{eq:head} dà
+\begin{equation}
+ \nabla_{W_2}\mathcal L=\delta h^\top,\qquad
+ \nabla_{b_2}\mathcal L=\delta,\qquad
+ \nabla_z\mathcal L=(W_2^\top\delta)\odot\mathbf 1_{z>0}.
+ \label{eq:grad}
+\end{equation}
+Con la derivata di ReLU usata da PyTorch, se tutte le 64 componenti di $h$ sono nulle, quel grafo produce $a_G=b_2$ e contribuisce al gradiente solo attraverso il bias finale. Le convoluzioni e il primo strato del classificatore non ricevono segnale da quell'esempio. Altri grafi del batch e i momenti accumulati da Adam possono comunque modificare i pesi.
+
+\subsection{Ricostruzione delle traiettorie del fold 3}
+Abbiamo ripercorso i tre run del 55, verificando le metriche di 1\,972 epoche e i checkpoint (Appendice~\ref{app:repro}). La quota di grafi con $h=0$ supera il 50\% per la prima volta alle epoche 21 e 11 con i seed 21 e 23, e solo all'epoca 822 con il seed 22.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.93\linewidth]{gradienti}
+\caption{Fold 3, candidato 55. Dall'alto, accuracy di training, quota di grafi con $h=0$ e mediana delle norme del gradiente per batch (scala logaritmica). La linea verticale indica l'epoca 821.}\label{fig:grad}
+\end{figure}
+
+Tra le epoche 820, 821 e 822 l'accuracy di training del seed 22 passa dal 99,59\% al 42,59\% e al 17,70\%. La mediana della norma globale del gradiente sui 16 batch vale rispettivamente 0,80, 296,58 e 7,91. Il picco di 674,90 al batch 8 dell'epoca 821 precede i primi vettori nulli di quell'epoca, al batch 10. Questa sequenza motiva una prova di clipping.
+
+A fine training fra 461 e 485 grafi su 486 hanno $h=0$, contro zero ai tre checkpoint scelti sulla validation (Appendice~\ref{app:probes}). Il crollo del seed 22 lascia quindi intatto il checkpoint dell'epoca 464. Anche per gli altri due seed il blocco diffuso avviene dopo il salvataggio.

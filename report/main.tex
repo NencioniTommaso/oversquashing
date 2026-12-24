@@ -1,0 +1,74 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx,booktabs}
+\usepackage[font=small]{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=numeric-comp,sorting=none,maxbibnames=8,giveninits=true,
+  doi=false,isbn=false,url=false,eprint=false]{biblatex}
+\addbibresource{riferimenti.bib}
+\usepackage[unicode,hidelinks,pdfusetitle,pdflang=it-IT,
+  pdfsubject={Riproduzione degli esperimenti di Alon e Yahav e analisi della stabilità di addestramento}]{hyperref}
+\usepackage{bookmark}
+\DeclareFieldFormat*{title}{\iffieldundef{url}{\emph{#1}}{\href{\thefield{url}}{\emph{#1}}}}
+\renewcommand*{\bibfont}{\small}
+\setlength{\bibitemsep}{.45\baselineskip}
+\graphicspath{{figure/}}
+\setlength{\emergencystretch}{1em}
+
+% Le righe generate devono espandersi dentro tabular prima di \bottomrule.
+\makeatletter
+\newcommand{\righe}[1]{\@@input tabelle/#1.tex }
+\makeatother
+\newcommand{\tema}[1]{\textbf{#1}\enspace}
+\newcommand{\storico}{\texttt{pyg142}}
+\newcommand{\R}{\mathbb R}
+\newcommand{\acc}{\operatorname{Acc}}
+\newcommand{\relu}{\operatorname{ReLU}}
+\newcommand{\agg}{\operatorname{AGG}}
+\newcommand{\softmax}{\operatorname{softmax}}
+\newcommand{\FA}{\textup{+FA}}
+
+\title{Over-squashing e connettività globale\\in GraphSAGE e GIN su ENZYMES}
+\author{Tommaso Nencioni}
+\date{24 dicembre 2026}
+
+\begin{document}
+\maketitle
+\input{sezioni/introduzione}
+\clearpage
+\input{sezioni/graphsage}
+\clearpage
+\input{sezioni/protocollo}
+\clearpage
+\input{sezioni/risultati}
+\clearpage
+\input{sezioni/selezione}
+\clearpage
+\input{sezioni/gradienti}
+\clearpage
+\input{sezioni/interventi}
+\clearpage
+\input{sezioni/traiettorie}
+\clearpage
+\input{sezioni/gin}
+\input{sezioni/conclusioni}
+
+\clearpage
+\appendix
+\input{appendici/fold}
+\clearpage
+\input{appendici/sonde}
+\clearpage
+\input{appendici/dettaglio}
+\clearpage
+\input{appendici/ripetibilita}
+\clearpage
+\printbibliography[title=Bibliografia e fonti software]
+\end{document}

@@ -1,0 +1,16 @@
+\subsection{Quando il massimo nasconde l'instabilità}\label{sec:curves}
+La media FA permette a tutti e nove i run di toccare il 100\% sul training almeno una volta. Quanto dura il risultato dipende dal fold e dal seed. La distinzione tra un buon checkpoint e una traiettoria stabile emerge seguendo l'intero addestramento.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.99\linewidth]{interventi}
+\caption{Accuracy di training per fold (righe) e seed (colonne). Ogni punto è la media dell'epoca corrente e delle nove precedenti, o di quelle disponibili all'avvio. Le curve si interrompono all'arresto effettivo. I valori per singola esecuzione sono in Appendice~\ref{app:detail}.}\label{fig:curves}
+\end{figure}
+
+\tema{Fold 3.} Con la media FA il checkpoint raggiunge in media il 69,75\% sulla validation. Nelle ultime 50 epoche il 97,39\% dei grafi produce $h=0$ e il training medio scende al 18,67\%. La normalizzazione dell'ultimo aggregato facilita l'apprendimento iniziale, ma in questo split tutti e tre i seed subiscono un crollo tardivo.
+
+\tema{Fold 7.} La media FA ottiene la validation più alta (80,86\%). I seed 21 e 22 attraversano lunghi periodi con oltre metà dei grafi a vettore nullo e poi recuperano. Anche nel controllo con seed 22, dopo il 69,75\% di vettori nulli all'epoca 532, il training raggiunge il 100\% all'epoca 619. Il blocco può essere reversibile.
+
+\tema{Fold 9.} La media FA termina con il 95,10\% di vettori nulli per il seed 21, mentre gli altri due seed mantengono il 100\% di training nelle ultime 50 epoche. Il 55 originale mostra difficoltà anche in questo fold. La stabilità osservata in precedenza con il 57 dipende quindi anche dalla configurazione scelta.
+
+\tema{Effetto dell'attivazione.} Nei nove run con LeakyReLU non osserviamo grafi con $h=0$ né batch con gradiente complessivamente nullo sulle convoluzioni e sul primo strato del classificatore. Le oscillazioni residue mostrano che preservare questo percorso del gradiente lascia aperti altri problemi di ottimizzazione.

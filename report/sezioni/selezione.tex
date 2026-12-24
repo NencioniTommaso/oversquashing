@@ -1,0 +1,27 @@
+\section{Perché due fold pesano così tanto?}\label{sec:selection}
+\subsection{Il candidato 55 e la sensibilità al seed}
+Nei fold 3 e 7 con \storico{} vince la stessa configurazione, identificata dal numero 55 nella griglia del progetto. Usa tre strati da 64 canali, somma in ogni strato, learning rate $10^{-3}$ e arresto per accuracy di validation. Il candidato 57 differisce soltanto per l'uso della media in tutti e tre gli strati.
+
+La selezione ha una risoluzione limitata. Un grafo di validation vale $100/54\simeq1{,}85$ punti. In nove fold su dieci il distacco tra i primi due candidati equivale al massimo a un grafo. Sul fold 3 il 55 classifica correttamente 40 grafi contro i 39 del 57. Sul fold 7 il 55 e il 54 ne classificano entrambi 44. Gli arrotondamenti delle accuracy di batch in precisione singola favoriscono lievemente il 55. Il 57 si ferma a 43 grafi.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrr@{}}
+\toprule
+\textbf{Fold} & \textbf{Seed} & \textbf{Scelta} & \textbf{Epoche} & \textbf{Max train} & \textbf{Train} & \textbf{Val.} & \textbf{Test}\\
+\midrule
+\righe{candidato}
+\bottomrule
+\end{tabular*}
+\caption{Sei riaddestramenti del 55 con \storico{}. Le quattro colonne finali riportano accuracy in percentuale. «Scelta» indica l'epoca del checkpoint. «Train» aggrega le predizioni dei batch di quell'epoca, «Max train» è il massimo su tutte le epoche.}\label{tab:55}
+\end{table}
+
+\subsection{La caduta di accuracy al riaddestramento}
+La validation del 55 passa dal 74,07\% al 40,74\% sul fold 3 e dall'81,48\% al 50,00\% sul 7 quando si sostituisce il risultato del seed 11 con la media dei tre riaddestramenti. In entrambi i fold solo il seed 22 raggiunge il 100\% di training. I seed 21 e 23 restano sempre sotto il 39\%. Gli altri 26 run finali della campagna raggiungono almeno il 99,58\%.
+
+Una ricerca fra molti candidati su pochi esempi può premiare un'esecuzione insolitamente favorevole \cite{selection}. La caduta sul medesimo insieme di validation è coerente con questa ipotesi. Cambiano però sia l'inizializzazione sia l'ordine dei batch. Anche il passaggio aggiuntivo sul test durante il riaddestramento consuma numeri casuali. Questi dati non isolano il contributo dei singoli fattori.
+
+\subsection{Quanto incide sulla stima finale}
+I quattro run deboli hanno test medio del 31,67\%, gli altri 26 del 60,83\%. Pesando i due gruppi per le loro numerosità si ritrova il 56,94\% complessivo. A livello di fold, la separazione fra i due in cui vince il 55 e gli altri otto rappresenta l'84,6\% della varianza osservata (Appendice~\ref{app:fold}). Il raggruppamento è retrospettivo. Scartare i fallimenti cambierebbe il peso dei fold e produrrebbe una stima ottimistica.
+
+\paragraph{Limite della spiegazione.} Nella campagna moderna \FA{} il 55 non vince mai e tutti i 30 riaddestramenti raggiungono almeno il 99,79\% sul training. Rimane uno scarto di 3,13 punti sul test. I quattro insuccessi localizzano il divario storico, mentre quello moderno richiede ulteriori verifiche.

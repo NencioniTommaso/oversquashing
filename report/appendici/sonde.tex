@@ -1,0 +1,41 @@
+\section{Sonde a pesi fissi sul classificatore}\label{app:probes}
+\subsection{Cosa cambia sostituendo la sola somma finale}
+Per ogni checkpoint selezionato del candidato 55 sul fold 3 eseguiamo due passaggi di forward e backward sullo stesso batch di 486 grafi di training. Azzeriamo i gradienti prima di ciascuna misura e lasciamo i parametri invariati. Il secondo passaggio sostituisce la somma con la media nella sola convoluzione finale. La connettività resta completa.
+
+Per il terzo blocco $P_3\in\R^{486\times64}$ del vettore di grafo definiamo $\mathrm{RMS}(P_3)=\lVert P_3\rVert_F/\sqrt{486\cdot64}$. La norma $\lVert g\rVert_2$ riguarda il gradiente di tutti i parametri, inclusi i bias. La loss è la cross-entropy media sui grafi.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{\textbf{RMS del blocco 3}} &\multicolumn{2}{c}{\textbf{Norma di $g$}} &\multicolumn{2}{c}{\textbf{Loss}}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+\textbf{Seed} & Somma & Media & Somma & Media & Somma & Media\\
+\midrule
+\righe{sonde}
+\bottomrule
+\end{tabular*}
+\caption{Intervento a pesi fissi sui checkpoint delle epoche 2, 464 e 6 per i seed 21, 22 e 23. Le misure precedono qualsiasi nuovo passo dell'ottimizzatore.}\label{tab:probe}
+\end{table}
+
+Per il seed 22 l'RMS diminuisce, mentre la loss e la norma del gradiente aumentano. La scala entra nella preattivazione insieme agli altri blocchi e ai bias. Un'ampiezza elevata da sola non determina il segno delle 64 componenti.
+
+\subsection{Un limite sull'accuracy dopo il crollo}
+A fine training congeliamo i pesi e contiamo i grafi con $h=0$. Sia $Z$ il loro insieme e sia $n_c(Z)$ il numero di esempi di classe $c$ al suo interno. Qualunque classificatore deterministico che osservi soltanto $h$ assegna la stessa classe a tutti gli elementi di $Z$. Anche indovinando ogni altro grafo si ottiene al più
+\begin{equation}
+ \acc_{\mathrm{train}}\ \le\ \frac{486-|Z|+\max_c n_c(Z)}{486}\cdot100\% .
+\end{equation}
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrr@{}}
+\toprule
+\textbf{Seed} & \textbf{Ultima epoca} & \textbf{$|Z|$ su 486} & \textbf{Train (\%)} & \textbf{Limite (\%)}\\
+\midrule
+\righe{limiti}
+\bottomrule
+\end{tabular*}
+\caption{Sonda sui pesi dell'ultima epoca, distinti dal checkpoint scelto per la valutazione. Per il seed 21 la classe più frequente in $Z$ conta 81 grafi. Il limite vale $(23+81)/486$.}\label{tab:ceiling}
+\end{table}
+
+Sui soli esempi in $Z$ verifichiamo gradienti nulli tranne che nel bias finale. Ripetendo il forward ai nove checkpoint scelti del controllo sui fold 3, 7 e 9 troviamo sempre $|Z|=0$. Il blocco diffuso avviene dunque dopo i checkpoint deboli. Può impedire di trovarne di migliori, senza spiegare la bassa accuracy già osservata alla selezione.

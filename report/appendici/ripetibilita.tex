@@ -1,0 +1,17 @@
+\section{Riproducibilità e limiti del confronto}\label{app:repro}
+\subsection{Implementazione e controlli}
+\tema{Connettività.} Verifichiamo le coppie ordinate FA sui 600 grafi. Per confrontare il codice con il fork \cite{fork} usiamo inoltre $(72+128)\times2=400$ combinazioni di architettura, configurazione e variante. Su grafi sintetici confrontiamo archi effettivi per strato, logit, stato dei moduli e gradienti su input e parametri, sia in training sia in valutazione.
+
+\tema{Operatori moderni.} Nel fork la riduzione di GraphSAGE è impostata dopo il costruttore. Con PyG 2.7.0 questa assegnazione lascia attivo il modulo di media creato in precedenza. I logit coincidono in 27 checkpoint su 60 col fork letterale e in 60 su 60 ripristinando nel riferimento il modulo di aggregazione richiesto. Nel progetto la riduzione viene passata direttamente al costruttore.
+
+\tema{Operatori storici.} Ripetiamo i 400 confronti con il sorgente 1.4.2 su grafi sintetici e su quattro grafi di training del fold 0, sostituendo la vecchia estensione binaria con riduzioni di riferimento. A parità di massimo il gradiente va alla prima occorrenza. In 18 casi verifichiamo anche due passi di Adam, inclusi i momenti. Queste verifiche a tolleranza zero usano il medesimo ottimizzatore moderno su entrambi i lati.
+
+\subsection{Ambiente, tracciamento e diagnosi}
+Le campagne GraphSAGE sono state eseguite su CPU Intel Xeon E5-2665, Python 3.12.16, PyTorch 2.8.0+cpu, PyG 2.7.0 e NumPy 2.2.6. I 12 processi paralleli usano un thread ciascuno. I registri conservano configurazione, seed, split, versioni, stato di esecuzione, metriche per epoca e checkpoint. Il programma \texttt{campaign.py} distingue una nuova esecuzione dalla ripresa con \texttt{--resume}. Il file \texttt{configs/benchmark.json} fissa la griglia e gli hash SHA-256 dello ZIP e degli split.
+
+Per la diagnosi abbiamo usato un Intel Core i9-13900H con Python 3.12.3 e le stesse librerie. Per riprodurre le traiettorie abbiamo configurato il calcolo su CPU con le variabili \texttt{ATEN\_CPU\_CAPABILITY=default}, \texttt{MKL\_ENABLE\_INSTRUCTIONS=AVX} e \texttt{OMP\_NUM\_THREADS=1}. Un loader di 60 indici fittizi consuma la permutazione del test senza leggerne gli esempi. Ometterlo cambierebbe l'ordine dei batch successivi. GraphSAGE qui è privo di dropout.
+
+Nei 31\,552 batch ripercorsi sul fold 3 abbiamo ricostruito i gradienti. Tutti i 7\,888 confronti di loss e accuracy di training e validation coincidono esattamente, così come pesi e stato di Adam dei tre checkpoint. I gradienti originali per batch non erano archiviati. La corrispondenza delle metriche su queste CPU non garantisce identità numerica su altro hardware.
+
+\subsection{Griglia GIN per l'estensione}
+Le coppie (numero di strati, canali) sono $(4,64)$, $(4,32)$, $(1,64)$ e $(2,32)$. La griglia combina batch da 32 o 128 grafi, $\epsilon$ fisso o appreso, pooling per somma o media, dropout 0 o 0,5 e arresto per accuracy o loss di validation. Il learning rate iniziale è 0,01 e si dimezza ogni 50 epoche. Le due varianti richiederebbero $2\cdot10\cdot(128+3)=2\,620$ addestramenti. I comandi per ripetere le analisi e generare il PDF sono in \texttt{report/README.md}.
