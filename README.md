@@ -575,26 +575,67 @@ Attendi la chiusura prima di riprendere. Se un run fallisce, l'eccezione
 raggiunge il coordinatore e vengono fermati anche i lavori ancora in corso.
 Un training concluso durante la chiusura resta valido.
 
-Per misurare il comportamento sulla propria macchina si può usare
-[benchmark_parallel.py](benchmark_parallel.py). Il comando seguente esegue
-24 training di selezione GIN base da 6 epoche per ciascun valore di workers.
-Usa il fold 0, i candidati 1–24 e il seed 11. Non usa il test.
+### Benchmark CPU di GIN su logos
+
+Per scegliere i worker prima di una campagna GIN con gli operatori storici,
+esegui dalla radice con la venv attiva, preferibilmente a macchina libera.
+Il [benchmark](benchmark_parallel.py) usa soltanto training e validation del
+fold 0, seed 11. Non avvia la campagna principale.
+
+```bash
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+python benchmark_parallel.py --operators pyg142 --variant both \
+  --workers 12 16 24 --threads 1 --candidates 48 --epochs 15 --repeats 3 \
+  --output-dir benchmarks
+```
+
+Il programma estrae sei candidati per ognuna delle otto combinazioni di
+batch (32 o 128) e architettura. Conserva gli ID e l'ordine della griglia.
+I 48 candidati sono gli stessi per base e +FA. 48 è divisibile per tutti e
+tre i valori di worker. Ogni giro cambia l'ordine dei valori. Si misurano
+9 prove di 96 training ciascuna, per un totale di 864 training brevi.
+Con `--variant fa` si può misurare la sola +FA. Per includere 32 worker
+si può usare `--workers 12 16 24 32 --candidates 96`.
+
+La classifica finale ordina i worker per mediana dei tempi totali a
+processi già avviati. Per ogni prova somma i tempi delle varianti prima
+di calcolare la mediana. Se gli intervalli minimo–massimo si sovrappongono,
+il vantaggio potrebbe essere sensibile al carico della macchina. Il picco
+RSS è quello del singolo processo più esigente e non influenza la classifica.
+Il numero consigliato riguarda la selezione. Nei tre riaddestramenti finali
+di un fold possono lavorare al massimo tre processi.
+
+La directory `benchmarks/<timestamp>/` è separata da `results/` per evitare
+di ricostruire il registro globale di tutte le campagne a ogni training.
+Restano attivi i log, i checkpoint e il registro locale di ciascuna prova.
+
+- `plan.json` registra le opzioni, gli ID dei candidati e le impronte del codice e del protocollo.
+- `timings.json` conserva ogni prova verificata. `seconds` include caricamento, avvio,
+  riscaldamento e chiusura del pool. `speedup` usa il tempo complessivo della prima
+  prova come riferimento. `variant_seconds` misura le varianti a pool pronto.
+- `ranking.json` contiene la classifica finale, i tempi mediani per variante e
+  l'intervallo osservato per il totale.
+
+Ogni prova viene confrontata con la prima, anche quando il riferimento è
+parallelo. Devono coincidere le metriche di ogni epoca, esclusi i tempi, e il
+contenuto di ogni `best.pt` a tolleranza zero. I controlli successivi alla
+misura sono esclusi dai tempi. Dopo uno stop ripeti lo stesso comando
+aggiungendo `--resume benchmarks/<timestamp>` con il percorso stampato a
+inizio esecuzione. Le prove complete vengono ricontrollate. La prova
+interrotta riparte per intero per avere un unico intervallo di misura.
+
+Per la prova breve originale, con GIN base, operatori moderni e i primi
+24 candidati per sei epoche, usa
 
 ```bash
 python benchmark_parallel.py --workers 1 4 6 8 12 --threads 1
 ```
 
-Il benchmark confronta con il primo passaggio sequenziale ogni riga numerica
-di `metrics.csv` eccetto la durata e l'intero contenuto di `best.pt` a
-tolleranza zero. Restituisce i tempi di esecuzione in
-`results/parallel-benchmark/<timestamp>/timings.json`. Il tempo comprende
-avvio, caricamento, addestramento, log e checkpoint. Il confronto successivo
-dei file è escluso. Le cartelle tecniche rimangono separate dalla campagna.
-I risultati verificati valgono a parità di ambiente e thread per processo.
-Le operazioni in virgola mobile possono cambiare se si cambia il numero di
-thread. Su questa macchina i 24 training hanno richiesto 19,53 s in sequenza
-e 9,49 s con sei processi da un thread. Il guadagno sull'intera griglia può
-essere diverso.
+Senza `--output-dir` il percorso rimane `results/parallel-benchmark/<timestamp>/`.
+Prima dell'aggiunta del riscaldamento, sul PC locale i 24 training hanno
+richiesto 19,53 s in sequenza e 9,49 s con sei processi da un thread. I tempi
+di campagne lunghe possono differire per composizione della griglia, durata
+dei training e aggiornamento del registro globale.
 
 ### Cosa viene riprodotto
 
