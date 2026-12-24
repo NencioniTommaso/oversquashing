@@ -282,3 +282,39 @@ moderna predefinita e preservando i run già completati.
 - Log tecnici in `results/verifica-pyg142-20261223.zip`, esclusi dalla consegna.
   Nessuna campagna storica completa. CUDA non disponibile. Concordare il budget
   prima del confronto quantitativo. Nessuna modifica ai risultati originali.
+
+## 7. Piano di diagnosi dei gradienti · 24 dicembre 2026
+
+Domanda della nota Windows 12, sezione 13. Per GraphSAGE +FA pyg142,
+fold 3, candidato 55, confrontare i due riaddestramenti deboli (seed 21 e
+23) con il seed 22, che apprende e poi crolla. Stessa griglia e split,
+nessuna modifica ai sorgenti della campagna né uso delle etichette di test.
+
+- [x] Verificare hash e ripetibilità numerica su una prova breve. Confrontare
+  log e checkpoint di logos. Se divergono, separare le osservazioni locali.
+- [x] Registrare per batch norme L2 dei gradienti per layer e complessive prima
+  di Adam, spostamento dei pesi dopo il passo, attivazioni, ReLU e loss.
+- [x] Misurare sui checkpoint originali a pesi fissi l'effetto della scala
+  della somma nell'ultimo layer FA. Non scegliere iperparametri.
+- [x] Confrontare i seed nei transitori e a regime. Cercare valori non finiti,
+  picchi, gradienti nulli, blocchi della ReLU e loro ordine nel tempo.
+- [x] Controllare che la misura sia passiva. Salvare risultati, comandi,
+  grafici, limiti e conclusioni nel README e negli appunti di studio.
+
+### Esito della diagnosi
+
+- Eseguiti `diagnose_gradients.py` e `summarize_gradients.py` con i comandi
+  riportati nel README. Verificate tutte le 1.972 epoche, 31.552 batch e
+  tre checkpoint, inclusi gli stati di Adam. Superati 44 test, compresi
+  i quattro in `tests/test_gradients.py`.
+- Nei seed 21 e 23, a fine training 463 e 461 grafi su 486 hanno tutte
+  le 64 componenti a zero dopo la ReLU. Da questi grafi il gradiente
+  raggiunge solo il bias finale. Il tetto di accuracy con le rappresentazioni
+  finali congelate è 21,40% e 21,81%. Il seed 22 raggiunge il 100% e crolla
+  dopo l'epoca 820. Finisce con 485 grafi a zero.
+- I tre checkpoint scelti precedono il blocco. La sonda add/mean dimostra
+  sensibilità alla scala, ma non stabilisce la causa della divergenza.
+  La diagnosi riguarda solo il fold 3. Nessun aggiornamento alla campagna.
+- Dati locali in `results/gradients/`, resoconto in `analisi.md` e grafico
+  in `gradients.png`. Prossima prova proposta, dopo accordo sul budget,
+  confrontare riaddestramenti appaiati variando solo la riduzione finale.

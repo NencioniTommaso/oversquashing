@@ -308,6 +308,47 @@ python summarize.py --model graphsage --output-dir results/graphsage-pyg142
   Ogni protocollo ripete la selezione sulla validation. I risultati storici
   e quelli moderni vanno riportati separatamente.
 
+### Diagnosi dei gradienti sul candidato 55
+
+Per ripercorrere i tre assessment CPU del fold 3 servono i dati, il manifest
+e i run originali di GraphSAGE +FA pyg142 in `results/graphsage-pyg142`
+(`config.json`, `summary.json`, `metrics.csv` e `best.pt`). I risultati pesanti
+restano fuori da Git. È una diagnosi di questi run, separata dalla campagna.
+Esegui dalla radice con l'ambiente CPU attivo.
+
+```bash
+(
+  set -e
+  export ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1
+  for seed in 21 23 22
+  do
+    python diagnose_gradients.py --seed "$seed"
+  done
+  python summarize_gradients.py
+)
+```
+
+Per il grafico facoltativo installa `python -m pip install matplotlib==3.10.6`
+e aggiungi `--plot` all'ultimo comando. I due programmi accettano `--campaign`
+per gli input e `--output-dir` per la diagnosi (default `results/gradients`).
+Le variabili numeriche hanno consentito di ripetere su i9 il calcolo dello
+Xeon di logos. Qui oneMKL segnala il ripiego su SSE4.2. Su altre CPU verifica
+la coincidenza prima di interpretare i dati. Il programma si ferma alla prima
+differenza nelle quattro metriche di train e validation o nei pesi e nello
+stato di Adam all'epoca scelta. Il loader di test è simulato con indici fittizi.
+
+Ogni seed ha una directory separata. Il comando riprende da `resume.pt`
+ogni 20 epoche e scarta le righe successive a quel salvataggio. Evita due
+scrittori sullo stesso seed. `diagnostic.json` conserva ambiente, configurazione,
+impronte degli input e dei CSV della replica. Un run completo viene verificato e
+saltato. `steps.csv` misura per batch i gradienti prima di Adam e lo spostamento
+effettivo dopo Adam. `probe.csv` confronta somma e media nel solo ultimo
+layer FA sui pesi di `best.pt` e su tutti i grafi di training a pesi fissi.
+Il riepilogo produce `epochs.csv` e `final_probe.csv`. Quest'ultimo misura
+il gradiente dei soli grafi con output della ReLU interamente nullo e il
+limite di accuracy a rappresentazioni finali fisse. I pesi di fine training
+possono differire molto dal checkpoint scelto per la valutazione.
+
 ### Confronto indipendente con i sorgenti storici
 
 Usare la stessa shell e la variabile `ref_dir` della sezione precedente
