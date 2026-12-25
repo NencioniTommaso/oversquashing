@@ -5,7 +5,12 @@ con GIN e GraphSAGE, ciascuna nella versione base e con ultimo layer fully adjac
 
 Il report [Over-squashing e connettività globale in GraphSAGE e GIN su ENZYMES](report/report.pdf)
 documenta la riproduzione di GraphSAGE, la diagnosi dei gradienti e gli esperimenti
-sui fold 3, 7 e 9. Per GIN riporta il protocollo e i risultati pubblicati. I [sorgenti LaTeX e le
+sui fold 3, 7 e 9. Con gli operatori storici la base GraphSAGE ottiene 57,56 ± 7,72%
+e +FA 56,94 ± 9,06%. Le sezioni 4 e 5 e l'appendice A riportano il confronto per fold
+e seed e le [verifiche sui checkpoint](report/README.md#verificare-i-checkpoint-graphsage).
+Per GIN con operatori storici abbiamo ottenuto 66,94 ± 4,78% per la base
+e 68,22 ± 6,41% per +FA. La sezione 8 e l'appendice E discutono selezione, dropout e
+dipendenza dagli archi. I [sorgenti LaTeX e le
 istruzioni di compilazione](report/README.md) sono nella cartella `report/`.
 
 **Stato.** Sono disponibili GIN e GraphSAGE base e +FA, il caricamento di ENZYMES e i controlli
@@ -313,6 +318,62 @@ python summarize.py --model graphsage --output-dir results/graphsage-pyg142
   Ogni protocollo ripete la selezione sulla validation. I risultati storici
   e quelli moderni vanno riportati separatamente.
 
+### Due repliche della selezione di GraphSAGE +FA
+
+Il [paper, §4.3 e appendice C](https://arxiv.org/pdf/2006.05205)
+riporta le statistiche aggregate su ENZYMES. La
+[griglia pubblicata](https://github.com/tech-srl/bottleneck/blob/main/gnn-comparison/config_GraphSAGE.yml)
+contiene 72 combinazioni. Il [selettore degli autori](https://github.com/tech-srl/bottleneck/blob/main/gnn-comparison/evaluation/model_selection/HoldOutSelector.py)
+scrive `winner_config.json` durante l'esperimento. Non abbiamo trovato i dieci
+file della loro esecuzione. Gli ID e i seed seguenti appartengono al progetto.
+
+[replicate_graphsage.py](replicate_graphsage.py) richiede la campagna completa
+GraphSAGE base e +FA con operatori `pyg142` in `results/graphsage-pyg142/`.
+Il piano A misura la sensibilità al seed di selezione. Mantiene la base del
+seed 11 come riferimento fisso. Per +FA ripete tutti i 72 candidati sui dieci
+fold con il seed 12, poi con il 13. Ogni selezione usa la propria validation.
+Lo script fissa entrambi gli elenchi di vincitori prima dei nuovi test.
+
+I seed finali 21, 22 e 23 restano comuni. Se due selezioni scelgono lo stesso
+candidato nello stesso fold, i tre training finali sono condivisi. Il totale
+è di 1.440 nuove selezioni e da 0 a 60 nuovi finali. Le tre serie vanno
+riportate tutte separatamente. Condividono i test e parte dei training.
+Non scegliere il seed che si avvicina di più al paper.
+
+Dalla radice del progetto, nell'ambiente della campagna di partenza, il primo
+comando verifica l'archivio e mostra il piano. Il secondo avvia entrambe le
+repliche. Prima del training devono coincidere anche versioni, dati, codice,
+device e thread con il manifest originale.
+
+```bash
+python replicate_graphsage.py --dry-run
+python -u replicate_graphsage.py --workers 12 --threads 1 --device cpu
+```
+
+In alternativa, per lasciarlo in esecuzione in una sessione tmux sul server
+con la virtualenv in `.venv`, esegui dalla radice della repo
+
+```bash
+tmux new-session -d -s sage-repliche -c "$PWD" \
+  '.venv/bin/python -u replicate_graphsage.py --workers 12 >> results/graphsage-fa-replicas.log 2>&1'
+tail -f results/graphsage-fa-replicas.log
+```
+
+Per leggere lo stato in un altro terminale usa
+`python replicate_graphsage.py --status --workers 12`. La stima durante
+la selezione esclude i finali. Se il processo si interrompe, aggiungi
+`--resume` al comando Python di avvio. Il programma verifica i run completi,
+conserva i tentativi incompleti e li ripete dal principio.
+
+In `results/graphsage-fa-replicas/`, le cartelle `seed-12/` e `seed-13/`
+contengono i nuovi run con manifest, configurazioni, log e checkpoint.
+`winners.json` elenca le scelte per fold, `comparison.json` e `folds.csv`
+riportano il confronto finale. Il campo `finals_from` indica il seed della
+selezione che ha generato i tre finali. Per controllare una copia scaricata
+servono la directory delle repliche completa e l'archivio di partenza.
+Usa `replicate_graphsage.py --status` perché `summarize.py` su una singola
+cartella non vede i risultati condivisi.
+
 ### Diagnosi dei gradienti sul candidato 55
 
 Per ripercorrere i tre assessment CPU del fold 3 servono i dati, il manifest
@@ -574,6 +635,54 @@ I processi in training si fermano tra epoche, lasciando intatti i salvataggi.
 Attendi la chiusura prima di riprendere. Se un run fallisce, l'eccezione
 raggiunge il coordinatore e vengono fermati anche i lavori ancora in corso.
 Un training concluso durante la chiusura resta valido.
+
+### GIN su logos con operatori storici
+
+La campagna del 24–25 dicembre 2026 ha richiesto 17 h 52 min su logos con 24 processi
+a un thread. Per ripeterla in una directory vuota e generare il riepilogo usa
+
+```bash
+python campaign.py --model gin --operators pyg142 --device cpu --workers 24 --threads 1 --output-dir results/gin-pyg142
+python summarize.py --model gin --output-dir results/gin-pyg142
+```
+
+Per una copia completa già scaricata basta il secondo comando. Vedi anche i
+[controlli dei checkpoint e della selezione](report/README.md#verificare-i-checkpoint-gin).
+
+### GIN base con griglia limitata al pooling per somma
+
+Il controllo esplorativo [gin_sum.py](gin_sum.py) richiede l'intera campagna
+in `results/gin-pyg142`. Per ogni fold filtra i 64 candidati con pooling
+`sum`, conservando gli ID, le metriche di validation e la regola di spareggio
+del benchmark. Se il vincitore coincide, riusa i tre riaddestramenti di logos.
+Altrimenti allena il nuovo vincitore con i seed 21, 22 e 23. La selezione
+resta separata dal test. Sono possibili variazioni anche della profondità,
+del batch o di altri iperparametri insieme al pooling.
+
+Sui dieci fold la base passa da 66,94 ± 4,78% a 67,56 ± 5,39%. Nei fold 1, 5 e 8
+il vincitore cambia. I nove riaddestramenti locali hanno richiesto 6 min 59 s
+sul Core i9-13900H. La sezione 9.3 del report presenta questo controllo separatamente
+dal confronto principale con +FA.
+
+Per ripetere su CPU il controllo del 25 dicembre con le opzioni numeriche
+usate per confrontare il PC locale con lo Xeon, dalla radice con la venv attiva
+
+```bash
+export ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python gin_sum.py --workers 9
+```
+
+Per una nuova esecuzione serve una directory di destinazione inesistente.
+I log, i checkpoint e il piano di selezione in `study.json` restano separati in
+`results/gin-base-sum-pyg142/`. Dopo un'interruzione usa lo stesso ambiente e
+`python gin_sum.py --workers 9 --resume`. I run completi vengono verificati,
+quelli incompleti ripartono dalla prima epoca. Dopo la chiusura del processo,
+`python gin_sum.py --status` controlla i risultati e rigenera il riepilogo se
+completo, senza allenare. `gin-base-sum-folds.csv` distingue le misure riusate
+da quelle aggiuntive e confronta le medie con quelle della griglia completa.
+Per verificare le metriche dei nuovi checkpoint usa
+`python -m report.verifica_gin --sum-only` con le stesse opzioni CPU.
 
 ### Benchmark CPU di GIN su logos
 

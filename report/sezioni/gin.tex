@@ -6,10 +6,10 @@ La Graph Isomorphism Network (GIN) di Xu et al. \cite{gin} usa la somma per pres
      +\sum_{u\in\mathcal N_\ell(v)\setminus\{v\}} x_u^{(\ell-1)}\right).
  \label{eq:gin}
 \end{equation}
-Nel benchmark un encoder trasforma le feature iniziali. Si sommano i logit di un classificatore per profondità, incluso il livello iniziale \cite{fork}. Nella variante FA, PyG 1.4.2 rimuove la diagonale prima della somma, mentre PyG 2.7.0 la conserva \cite{oldpyg,newpyg}. Con stati scalari $(2,3,5)$ ed $\epsilon=0$ l'ingresso della MLP è rispettivamente $(10,10,10)$ e $(12,13,15)$. Questo esempio rende verificabile la differenza prima del training.
+Nel benchmark un encoder trasforma le feature iniziali. Si sommano i logit di un classificatore per profondità, incluso il livello iniziale \cite{fork}. Nella variante FA, PyG 1.4.2 rimuove la diagonale prima della somma, mentre PyG 2.7.0 la conserva \cite{oldpyg,newpyg}. Con stati scalari $(2,3,5)$ ed $\epsilon=0$ l'ingresso della MLP è rispettivamente $(10,10,10)$ e $(12,13,15)$.
 
-\subsection{Protocollo e risultati di riferimento}
-La griglia GIN del codice pubblico produce 128 configurazioni, a fronte delle 72 citate in termini generali nell'Appendice C \cite{alon,fork}. Il progetto conserva la griglia del codice (Appendice~\ref{app:repro}). Nella modalità benchmark, se la probabilità è positiva, il dropout della prima testa resta attivo anche in valutazione, come nel fork. Per questo occorre conservare le metriche registrate all'epoca scelta.
+\subsection{Quanto del guadagno pubblicato ritroviamo?}
+Con gli operatori \storico{} applichiamo a entrambe le varianti le 128 configurazioni del fork, a fronte delle 72 citate in termini generali nell'Appendice C \cite{alon,fork}. Alon e Yahav riprendono invece il dato di base da Errica et al. \cite{errica}.
 
 \begin{table}[!htbp]
 \centering\small
@@ -18,10 +18,39 @@ La griglia GIN del codice pubblico produce 128 configurazioni, a fronte delle 72
 \textbf{GIN su ENZYMES} & \textbf{Base (\%)} & \textbf{\FA{} (\%)} & \textbf{$\Delta$ (punti)}\\
 \midrule
 Alon e Yahav, Tabella 2 \cite{alon,errica} & $59{,}6\pm4{,}5$ & $67{,}7\pm5{,}3$ & $+8{,}1$\\
-Progetto, campagna completa & --- & --- & ---\\
+Progetto, ricostruzione \storico{} & $66{,}94\pm4{,}78$ & $68{,}22\pm6{,}41$ & $+1{,}28$\\
 \bottomrule
 \end{tabular*}
-\caption{Riferimento per la futura riproduzione GIN. Modello e controlli preliminari sono disponibili. Le prove pilota non costituiscono una stima sui dieci fold.}\label{tab:gin}
+\caption{Accuracy di test e deviazione standard tra fold. Gli scarti di $+7{,}34$ punti per la base e $+0{,}52$ per \FA{} riducono il guadagno di 6,82 punti.}\label{tab:gin}
 \end{table}
-% A campagna conclusa, aggiungere qui il confronto per fold e la discussione.
 
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.96\linewidth]{gin}
+\caption{Differenze di test a parità di fold e seed. La linea verticale unisce gli estremi, la barra orizzontale indica la media. Valori e profondità in Appendice~\ref{app:gin}.}\label{fig:gin}
+\end{figure}
+
+\FA{} migliora in sette fold su dieci. Le differenze hanno mediana $+3{,}06$ e deviazione standard $5{,}32$ punti. Escludendo a turno un fold, la media resta tra $+0{,}62$ e $+2{,}47$. I 23 successi aggiuntivi su 1\,800 predizioni riguardano 600 grafi valutati tre volte ciascuno.
+
+\clearpage
+\subsection{Quale ruolo hanno gli archi originali?}
+Nei fold 0, 3, 4 e 7 vince una GIN \FA{} con una sola convoluzione. Il livello iniziale trasforma i nodi separatamente. La sola convoluzione usa il grafo completo costruito a partire dall'appartenenza dei nodi ai grafi. Prima della MLP, l'Equazione~\eqref{eq:gin} si riduce quindi a
+\begin{equation}
+ z_v=\sum_{u\in V}x_u^{(0)}+\epsilon_1 x_v^{(0)}.
+\end{equation}
+A feature e appartenenze fissate, nessuno dei due termini dipende dagli archi iniziali. Con $\epsilon_1=0$ tutti i nodi dello stesso grafo ricevono lo stesso vettore. Il classificatore ha comunque accesso al contributo del livello iniziale.
+
+Abbiamo verificato questa proprietà sui 12 checkpoint finali dei quattro fold, rimuovendo gli archi originali in validation a parità di maschera di dropout. I sei logit restano identici in tutti i $12\cdot54=648$ casi. Come controllo, almeno un logit cambia in tutti i 972 casi \FA{} con più strati e nei 1\,620 casi base. Una variazione dei logit può lasciare invariata la classe predetta.
+
+Solo nel fold 7 le due procedure scelgono gli stessi iperparametri. Qui il candidato 109 passa dal 70,00\% al 76,11\% sostituendo l'unico strato locale. Il guadagno è compatibile con l'utilità di aggregare direttamente le feature. Nei restanti nove fold cambiano anche gli iperparametri. Nel complesso misuriamo quanto rende ciascuna procedura dopo la selezione, con evidenza limitata sul ruolo causale dell'over-squashing.
+
+Sulle 1\,280 coppie con identici iperparametri e fold, al seed 11, la validation media dei checkpoint vale 67,95\% per la base e 67,71\% per \FA{}. L'effetto medio sull'intera griglia differisce quindi da quello sui vincitori. Questa statistica dipende dal peso che la griglia assegna a ciascuna architettura e riguarda soltanto la validation.
+
+\subsection{Perché la base supera quella di Errica?}
+Una prima versione pubblica del benchmark fissa il pooling globale di GIN alla somma su ENZYMES \cite{gin2019}. Una revisione successiva rende configurabile il pooling \cite{gin2020}. Il fork di Alon e Yahav esplora sia somma sia media \cite{fork}. Questo raddoppia la griglia da 64 a 128 candidati, lasciando invariata la somma dei messaggi dei vicini. I sorgenti pubblici da soli non identificano la griglia effettivamente eseguita per la riga di Errica.
+
+Per la base confrontiamo le 640 coppie di configurazioni con stesso fold, seed 11 e iperparametri identici salvo il pooling. L'accuracy media di validation vale 68,57\% con la media e 67,34\% con la somma. La somma supera la media in 252 coppie, ottiene lo stesso numero di risposte corrette in 72 e resta sotto in 316. Il confronto include l'effetto della scelta dell'epoca e riguarda un solo seed.
+
+Selezionando invece il miglior candidato in ciascun fold, restringere la griglia alla somma porta la validation media della base da 82,04\% a 81,85\%. Cambiano tre vincitori. Nei fold 1 e 5 i due candidati in confronto hanno lo stesso numero di grafi corretti, nel fold 8 la somma ne perde uno. La Sezione~\ref{sec:somma} misura l'effetto sui test. Per \FA{} cambiano sette vincitori e la validation scende da 82,59\% a 80,74\%.
+
+Anche una segnalazione sul repository riporta una base elevata, $69{,}22\pm4{,}85\%$ \cite{gin53}. Errica suggerisce di verificare dati e librerie. La discussione si chiude senza individuare la causa. Resta aperto il peso relativo di implementazione, ambiente e variabilità della selezione.

@@ -1,4 +1,37 @@
+\clearpage
 \section{Conclusioni e verifiche successive}
-Su ENZYMES abbiamo riprodotto la media della base GraphSAGE alla precisione pubblicata. Il vantaggio di \FA{} non emerge dal confronto moderno. Nella ricostruzione storica una configurazione additiva supera la selezione in due fold, ma quattro dei suoi sei riaddestramenti apprendono poco. L'annullamento del gradiente attraverso la ReLU spiega la difficoltà a recuperare dopo il crollo. La prestazione era già debole ai checkpoint iniziali. Queste prove riguardano la stabilità del classificatore e lasciano aperta la quantificazione dell'over-squashing.
+\subsection{Due esiti diversi della riproduzione}
+Su ENZYMES la base moderna di GraphSAGE raggiunge la media pubblicata al decimo. Il vantaggio di \FA{} non emerge con nessuna delle due versioni degli operatori. Nella ricostruzione storica una configurazione additiva supera la selezione in due fold, ma quattro dei suoi sei riaddestramenti apprendono poco. L'annullamento del gradiente attraverso la ReLU spiega la difficoltà a recuperare dopo il crollo.
 
-Il confronto prioritario è con la base storica, a parità di operatori. Per valutare la sensibilità della selezione occorre ripetere l'intera griglia con seed prefissati, misurando la frequenza di vittoria del 55 e la variazione di validation al riaddestramento. Confrontare poi i vincitori con quelli degli autori aiuterebbe a separare differenze di protocollo e variabilità sperimentale. Ogni modifica suggerita dalle analisi esplorative richiede una valutazione indipendente prima di avanzare conclusioni sulla generalizzazione.
+Con GIN ritroviamo una prestazione di \FA{} vicina al valore pubblicato. Il confronto interno produce un piccolo vantaggio medio perché anche la base raggiunge un'accuracy elevata. Il guadagno medio vale $+1{,}33$, $+1{,}67$ e $+0{,}83$ punti rispettivamente per i seed 21, 22 e 23. Sottrarre il 59,6\% di Errica dal nostro 68,22\% mescolerebbe due esperimenti diversi.
+
+\subsection{Dispersione e stabilità del training}\label{sec:intra}
+Per GIN la dispersione delle medie tra fold aumenta da 4,78 a 6,41 punti. Misuriamo la dispersione tra seed entro i fold con
+\[
+  \sigma_{\mathrm{intra}}=
+  \sqrt{\frac{1}{30}\sum_{f=0}^9\sum_{s\in S}(t_{fs}-t_f)^2}.
+\]
+Otteniamo 4,01 punti per la base e 3,71 per \FA{}. La dispersione tra seed è quindi leggermente inferiore per \FA{}. I 60 riaddestramenti GIN principali superano almeno una volta l'86\% di accuracy di training. L'Appendice~\ref{app:gin} approfondisce la scelta del checkpoint nel fold 2.
+
+\subsection{Controllo della griglia di GIN base}\label{sec:somma}
+Riusiamo i 21 riaddestramenti dei sette fold a vincitore invariato. Per gli altri tre eseguiamo nove training locali con gli stessi split, seed e operatori. Il controllo è esplorativo e resta separato dal confronto principale.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{ID}&\multicolumn{1}{c}{Completa}&\multicolumn{4}{c}{Solo somma}&\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(lr){5-8}
+Fold & Prima & Dopo & Media & Seed 21 & Seed 22 & Seed 23 & Media & $\Delta$\\
+\midrule
+\righe{gin-somma}
+\bottomrule
+\end{tabular*}
+\caption{GIN base, test in percentuale nei fold con vincitore diverso. $\Delta$ misura in punti la variazione rispetto alla griglia completa.}\label{tab:gin-somma}
+\end{table}
+
+Sui dieci fold il test sale dal 66,94\% al $67{,}56\pm5{,}39\%$. Delle 11 risposte corrette nette in più, 10 provengono dal fold 8 e 9 dal solo seed 21 di quel fold. In questo caso cambiano sia il pooling sia il batch, da 128 a 32 grafi. Nei fold 1 e 5 cambia anche la profondità. Il guadagno di 0,61 punti è dunque concentrato e riguarda l'intera procedura di selezione.
+
+Lo scarto dalla base di Errica sale da 7,34 a 7,96 punti. Nel nostro protocollo, includere il pooling medio nella griglia non spiega la base elevata. Il confronto principale tra GIN e \FA{} resta quello a griglia comune della Tabella~\ref{tab:gin}.
+
+\tema{Verifiche successive.} Per la stessa analisi su \FA{} mancano 21 riaddestramenti. Per GraphSAGE si potrebbe ripetere la selezione con seed diversi. Per studiare il contributo degli archi servirebbe un confronto a iperparametri fissi con almeno uno strato locale prima di FA e una misura diretta del trasferimento di informazione fra nodi distanti.

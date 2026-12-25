@@ -20,7 +20,7 @@ Usiamo i dieci split pubblici di Errica et al. \cite{splits}. Ogni fold esterno 
 \subsection{Selezione e riaddestramento}
 L'Appendice C di Alon e Yahav \cite{alon} descrive una ricerca a griglia seguita da tre addestramenti indipendenti del modello scelto. Gli identificativi numerici dei seed sono scelte locali. Applichiamo la procedura del codice di riferimento \cite{fork} in tre passaggi.
 \begin{enumerate}
-\item \tema{Ricerca.} Incrociamo 3 o 5 strati, 32 o 64 canali, tre aggregazioni, tre learning rate ($10^{-4},10^{-3},10^{-2}$) e due criteri di arresto. Per ciascuno dei 72 candidati minimizziamo la cross-entropy con Adam \cite{adam}, batch da 32 grafi e nessun decadimento dei pesi.
+\item \tema{Ricerca.} Per GraphSAGE incrociamo 3 o 5 strati, 32 o 64 canali, tre aggregazioni, tre learning rate ($10^{-4},10^{-3},10^{-2}$) e due criteri di arresto. Per ciascuno dei 72 candidati minimizziamo la cross-entropy con Adam \cite{adam}, batch da 32 grafi e nessun decadimento dei pesi. Per GIN cambiano la griglia, il batch e lo scheduler (Appendice~\ref{app:repro}).
 \item \tema{Checkpoint.} Salviamo i pesi con la migliore accuracy o la minore loss di validation. A parità prevale l'ultima epoca e riparte il conteggio di pazienza. Il limite è 1\,000 epoche, con arresto dopo 500 epoche senza miglioramento o pareggio.
 \item \tema{Valutazione.} Vince la maggiore accuracy di validation al checkpoint, anche per chi monitora la loss. A parità esatta prevale l'ID maggiore. Riaddestriamo da zero sullo stesso training. Come nel fork, a ogni epoca passiamo da training a test e poi a validation. Riportiamo il test dell'epoca scelta sulla sola validation.
 \end{enumerate}

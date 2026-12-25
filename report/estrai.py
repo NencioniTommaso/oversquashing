@@ -54,18 +54,23 @@ def style(ax):
     ax.set_axisbelow(True)
 
 
-def campaign(folder, variant):
+def campaign(folder, variant, model="graphsage"):
     root = RES / folder
+    grid = json.loads((root / "campaign.json").read_text())["protocol"][model]
+    n = len(grid)
     runs = [r for r in read(root / "experiments.csv")
             if r["variant"] == variant and r["status"] == "COMPLETED"]
-    assert len(runs) == 750, f"{root} / {variant}: campagna incompleta o duplicata"
+    assert len(runs) == 10 * (n + len(SEEDS)), f"{root} / {variant}: campagna incompleta o duplicata"
     data = []
     for fold in range(10):
         group = [r for r in runs if int(r["fold"]) == fold]
         sel = [r for r in group if r["stage"] == "selection"]
-        assert len(sel) == 72 and {int(r["candidate"]) for r in sel} == set(range(1, 73))
+        assert len(sel) == n and {int(r["candidate"]) for r in sel} == set(range(1, n + 1))
         assert all(int(r["seed"]) == 11 for r in sel)
-        best = max(sel, key=lambda r: (float(r["val_acc"]), int(r["candidate"])))
+        def rank(r):
+            return float(r["val_acc"]), int(r["candidate"])
+
+        best = max(sel, key=rank)
         final = sorted((r for r in group if r["stage"] == "assessment"), key=lambda r: r["seed"])
         assert [int(r["seed"]) for r in final] == list(SEEDS)
         assert all(r["candidate"] == best["candidate"] for r in final)
@@ -75,19 +80,169 @@ def campaign(folder, variant):
         data.append(dict(fold=fold, cid=int(best["candidate"]), sel=100*float(best["val_acc"]),
                          val=mean(100*float(r["val_acc"]) for r in final), runs=final,
                          test=mean(tests), tests=tests))
+        if model == "gin":
+            # La restrizione del pooling ricalcola solo la selezione, mai il test.
+            sums = [r for r in sel if grid[int(r["candidate"])-1]["params"]["pooling"] == "sum"]
+            assert len(sums) == 64
+            restricted = max(sums, key=rank)
+            counts = sorted(round(54*float(r["val_acc"])) for r in sel)
+            data[-1].update(layers=grid[int(best["candidate"])-1]["params"]["num_layers"],
+                            sum_id=int(restricted["candidate"]), sum_val=100*float(restricted["val_acc"]),
+                            margin=counts[-1]-counts[-2], grid=mean(100*float(r["val_acc"]) for r in sel))
     scores = [r["test"] for r in data]
-    ref = json.loads((root / f"table2-graphsage-{variant}.json").read_text())["series"][0]
+    name = f"table2-{model}.json" if folder.endswith("pyg142") else f"table2-{model}-{variant}.json"
+    series = json.loads((root / name).read_text())["series"]
+    ref, = (r for r in series if r["variant"] == variant)
     np.testing.assert_allclose([mean(scores), pstdev(scores)],
                                [ref["test_mean_pct"], ref["test_std_pct"]], atol=1e-8, rtol=0)
     print(folder, variant, num(mean(scores)), num(pstdev(scores)))
     return data
 
 
-def comparison(base, modern, historical):
+def validation_pooling():
+    """Confronta le configurazioni GIN base che differiscono solo nel pooling."""
+    root = RES / "gin-pyg142"
+    grid = json.loads((root / "campaign.json").read_text())["protocol"]["gin"]
+    pairs = {}
+    for candidate in grid:
+        params = candidate["params"].copy()
+        pooling = params.pop("pooling")
+        key = candidate["batch_size"], candidate["monitor"], tuple(sorted(params.items()))
+        pairs.setdefault(key, {})[pooling] = candidate["candidate"]
+    assert len(pairs) == 64 and all(set(pair) == {"mean", "sum"} for pair in pairs.values())
+    counts = {(int(r["fold"]), int(r["candidate"])): round(54 * float(r["val_acc"]))
+              for r in read(root / "experiments.csv") if r["variant"] == "base"
+              and r["stage"] == "selection" and r["status"] == "COMPLETED" and r["seed"] == "11"}
+    # Ogni coppia ha lo stesso fold e lo stesso seed di selezione.
+    scores = np.array([[counts[fold, pair["mean"]], counts[fold, pair["sum"]]]
+                       for fold in range(10) for pair in pairs.values()])
+    delta = scores[:, 1] - scores[:, 0]
+    print("GIN base, validation con media e somma", scores.mean(axis=0) * 100 / 54)
+    print("Somma migliore, pari, peggiore", sum(delta > 0), sum(delta == 0), sum(delta < 0))
+
+
+def gin_sum(base):
+    """Ricostruisce le dieci medie dai CSV delle due esecuzioni su CPU."""
+    root = RES / "gin-base-sum-pyg142"
+    local = [r for r in read(root / "experiments.csv") if r["status"] == "COMPLETED"]
+    result = json.loads((root / "gin-base-sum.json").read_text())
+    lines, scores = [], []
+    for old, new in zip(base, result["folds"], strict=True):
+        fold = old["fold"]
+        assert fold == new["fold"] and old["sum_id"] == new["candidate"]
+        assert old["cid"] == new["original_candidate"]
+        changed = old["cid"] != old["sum_id"]
+        assert changed != new["reused"]
+        rows = [r for r in local if int(r["fold"]) == fold]
+        if changed:
+            rows.sort(key=lambda r: int(r["seed"]))
+            assert [int(r["seed"]) for r in rows] == list(SEEDS)
+            assert all(int(r["candidate"]) == old["sum_id"] for r in rows)
+            tests = [100 * float(r["test_acc"]) for r in rows]
+            # L'accuracy per batch è float32. Stesso totale di risposte
+            # corrette sui tre seed implica zero punti anche con arrotondamenti.
+            net = sum(round(60 * t / 100) - round(60 * ref / 100)
+                      for t, ref in zip(tests, old["tests"], strict=True))
+            delta = f"{100 * net / (60 * len(SEEDS)):+.2f}".replace(".", ",") if net else "0,00"
+            lines.append(row(fold, old["cid"], old["sum_id"], num(old["test"]),
+                             *(num(t) for t in tests), num(mean(tests)), delta))
+        else:
+            assert not rows
+            tests = old["tests"]
+        scores.append(mean(tests))
+        np.testing.assert_allclose(tests, [new[f"test_seed_{s}_pct"] for s in SEEDS], atol=1e-8, rtol=0)
+    assert 3 * len(lines) == len(local) == result["new_runs"]
+    ref, = result["series"]
+    np.testing.assert_allclose([mean(scores), pstdev(scores)],
+                               [ref["test_mean_pct"], ref["test_std_pct"]], atol=1e-8, rtol=0)
+    print("GIN base con sola somma", num(mean(scores)), num(pstdev(scores)))
+    save("gin-somma", lines)
+
+
+def gin_comparison():
+    base, fa = (campaign("gin-pyg142", v, "gin") for v in ("base", "fa"))
+    validation_pooling()
+    gin_sum(base)
+    lines, deltas = [], []
+    for b, a in zip(base, fa, strict=True):
+        diff = np.subtract(a["tests"], b["tests"])
+        deltas.append(diff)
+        lines.append(row(b["fold"], b["cid"], b["layers"], *(num(x) for x in b["tests"]),
+                         num(b["test"]), a["cid"], a["layers"], *(num(x) for x in a["tests"]),
+                         num(a["test"]), f"{diff.mean():+.2f}".replace(".", ",")))
+    save("gin", lines)
+    for group in (base, fa):
+        print("Validation GIN (griglia, selezione, sola somma, finali)",
+              *(num(mean(r[k] for r in group)) for k in ("grid", "sel", "sum_val", "val")))
+        print("Vincitori diversi con sola somma (fold, ID)",
+              [(r["fold"], r["sum_id"]) for r in group if r["sum_id"] != r["cid"]])
+    print("Margini sui 54 grafi di validation", [r["margin"] for r in base + fa])
+    deltas = np.array(deltas)
+    averages = deltas.mean(axis=1)
+    print("Differenze per seed", deltas.mean(axis=0), "media e dispersione", averages.mean(), averages.std())
+    print("Togliendo un fold", (averages.sum() - averages)/9)
+    paired_plot(deltas, "gin")
+
+
+def paired_plot(deltas, name):
+    """Una colonna per fold, un simbolo per seed e un segmento per la media."""
+    averages = deltas.mean(axis=1)
+    fig, ax = plt.subplots(figsize=(6.3, 2.45))
+    folds = np.arange(10)
+    style(ax)
+    ax.axhline(0, color="0.35", lw=.85)
+    ax.vlines(folds, deltas.min(axis=1), deltas.max(axis=1), color="0.75", lw=1.1)
+    for j, (marker, color) in enumerate(zip(("o", "^", "s"), (TEAL, BLUE, RED))):
+        ax.scatter(folds + (j-1)*.14, deltas[:, j], s=18, color=color, marker=marker,
+                   lw=0, label=f"Seed {SEEDS[j]}", zorder=3)
+    ax.hlines(averages, folds-.3, folds+.3, lw=1.8, color=INK, label="Media del fold", zorder=4)
+    upper = 20 if deltas.max() > 15 else 15
+    ax.set(xticks=folds, xlim=(-.55,9.55), ylim=(-25, upper + 1.5 if name == "graphsage" else upper), yticks=range(-25,upper+1,5),
+           xlabel="Fold", ylabel="Test +FA meno base (punti)")
+    if name == "gin":
+        ax.legend(loc="lower right", ncol=2, frameon=False, handletextpad=.35, columnspacing=1.1)
+    else:
+        ax.legend(loc="upper center", bbox_to_anchor=(.5, -.22), ncol=4, frameon=False)
+    fig.tight_layout(pad=.2)
+    finish(fig, name)
+
+
+def paired_graphsage(base, fa):
+    # Il conteggio sui 60 grafi elimina i falsi scarti dovuti al float32.
+    b, a = [np.rint(np.array([r["tests"] for r in group]) * 60 / 100).astype(int)
+            for group in (base, fa)]
+    delta = (a - b) * 100 / 60
+    paired_plot(delta, "graphsage")
+    print("GraphSAGE pyg142, risposte corrette", b.sum(), a.sum())
+    print("Differenze per seed", delta.mean(axis=0), "per fold", delta.mean(axis=1))
+    print("Dispersione tra fold e mediana dei delta", delta.mean(axis=1).std(), np.median(delta.mean(axis=1)))
+    print("Dispersione interna", *(np.sqrt(x.var(axis=1).mean()) * 100 / 60 for x in (b, a)))
+    weak = np.array([[r["peak"] < 40 for r in f["runs"]] for f in fa])
+    assert min(r["peak"] for f in base for r in f["runs"]) > 96
+    for mask in (weak, ~weak):
+        print("Coppie, risposte corrette base e FA, contributo", mask.sum(), b[mask].sum(),
+              a[mask].sum(), delta[mask].sum()/delta.size)
+    print("Senza ciascun fold", (delta.sum() - delta.sum(axis=1)) / 27)
+    for c in (55, 57):
+        for variant in ("base", "fa"):
+            root = RES / "graphsage-pyg142"
+            rows = [r for r in read(root / "experiments.csv") if r["variant"] == variant
+                    and r["stage"] == "selection" and int(r["candidate"]) == c and r["status"] == "COMPLETED"]
+            assert len(rows) == 10
+            peaks = [max(float(e["train_acc"]) for e in read(root/r["run_dir"]/"metrics.csv")) for r in rows]
+            print("ID", c, variant, "validation", num(100 * mean(float(r["val_acc"]) for r in rows)),
+                  "training al 100%", sum(p == 1 for p in peaks))
+    return delta.mean(axis=1)
+
+
+def comparison(base, modern, historical_base, historical):
+    deltas = paired_graphsage(historical_base, historical)
     folds, seeds = [], []
-    for b, m, h in zip(base, modern, historical, strict=True):
+    for b, m, hb, h, d in zip(base, modern, historical_base, historical, deltas, strict=True):
         folds.append(row(h["fold"], b["cid"], num(b["test"]), m["cid"], num(m["test"]),
-                         h["cid"], *(num(x) for x in h["tests"]), num(h["test"])))
+                         hb["cid"], *(num(x) for x in hb["tests"]), num(hb["test"]),
+                         h["cid"], *(num(x) for x in h["tests"]), num(h["test"]),
+                         f"{d:+.2f}".replace(".", ",") if d else "0,00"))
         if h["cid"] == 55:
             for r in h["runs"]:
                 seeds.append(row(h["fold"], r["seed"], r["best_epoch"], r["epochs_run"],
@@ -245,6 +400,7 @@ if __name__ == "__main__":
     TAB.mkdir(exist_ok=True)
     FIG.mkdir(exist_ok=True)
     comparison(campaign("graphsage","base"), campaign("graphsage","fa"),
-               campaign("graphsage-pyg142","fa"))
+               campaign("graphsage-pyg142","base"), campaign("graphsage-pyg142","fa"))
+    gin_comparison()
     gradients()
     interventions()

@@ -1,0 +1,25 @@
+\section{GIN per fold e controlli sulla selezione}\label{app:gin}
+\begin{table}[!htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{1.5pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrrrrrrr@{}}
+\toprule
+&\multicolumn{6}{c}{\textbf{Base}}&\multicolumn{6}{c}{\textbf{\FA{}}}&\\
+\cmidrule(lr){2-7}\cmidrule(lr){8-13}
+Fold & ID & $L$ & 21 & 22 & 23 & Media & ID & $L$ & 21 & 22 & 23 & Media & $\Delta$\\
+\midrule
+\righe{gin}
+\bottomrule
+\end{tabular*}
+\caption{Test in percentuale per seed. ID indica il candidato, $L$ il numero di convoluzioni. Le differenze in punti usano le medie prima dell'arrotondamento.}\label{tab:ginfold}
+\end{table}
+
+\subsection{Il margine di selezione e il caso del fold 2}
+Un grafo di validation vale $100/54\simeq1{,}85$ punti. In 10 delle 20 selezioni i primi due candidati classificano correttamente lo stesso numero di grafi. In altre otto li separa un solo grafo. L'implementazione confronta le accuracy in virgola mobile prima di usare l'ID per i pareggi esatti. Dal seed di selezione ai tre riaddestramenti, la validation media passa da 82,04\% a 76,23\% per la base e da 82,59\% a 75,19\% per \FA{}.
+
+Nel fold 2 i candidati \FA{} 19 e 20 salvano gli stessi pesi all'epoca 137 con 45 grafi corretti su 54. Vince il 20, che monitora la loss invece dell'accuracy. Ai seed 21, 22 e 23 la loss minima seleziona le epoche 80, 38 e 24, con validation media del 58,02\%. Per gli ultimi due seed la validation al minimo della loss vale 51,85\% e 48,15\%, contro massimi del 68,52\% e 66,67\%. Tutti e tre arrivano al 100\% di training in epoche successive. Il dropout qui è nullo. Il test di checkpoint scelti con criteri alternativi resta ignoto.
+
+\subsection{Controllo dei checkpoint e del dropout}
+Abbiamo verificato le impronte di configurazioni, log e checkpoint dei 2\,620 training. Ricostruendo l'ordine dei loader e le estrazioni casuali, loss e accuracy coincidono esattamente con i valori salvati per i 20 vincitori e i 60 riaddestramenti in validation e per questi ultimi anche sul test.
+
+Nel fork il dropout della prima testa resta attivo in valutazione \cite{fork}. Con $p=0{,}5$ le sei classi danno $2^6=64$ maschere equiprobabili per grafo. Tenendo fissi i pesi, per ogni grafo abbiamo mediato l'indicatore di classificazione corretta sulle 64 maschere e poi sui 54 grafi. Nei sette vincitori con dropout per variante, al seed 11, l'accuracy registrata e quella attesa sono 81,22\% e 76,97\% per la base, 83,07\% e 79,08\% per \FA{}. Questo scarto è compatibile con la selezione di valutazioni favorevoli \cite{selection}. La diagnosi riguarda la validation e lascia inalterati i test riportati.

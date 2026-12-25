@@ -1,5 +1,5 @@
 \section{Risultati di GraphSAGE su ENZYMES}\label{sec:results}
-La Tabella~2 di Alon e Yahav riprende la base da Errica et al. e aggiunge la variante \FA{}~\cite{alon,errica}. Abbiamo riaddestrato entrambe le varianti con gli operatori moderni e ripetuto la procedura per \FA{} con gli operatori storici. Ogni condizione comprende 720 addestramenti di selezione e 30 finali, per un totale di 2\,250.
+La Tabella~2 di Alon e Yahav riprende la base da Errica et al. e aggiunge la variante \FA{}~\cite{alon,errica}. Abbiamo riaddestrato entrambe le varianti con gli operatori moderni e con la ricostruzione storica. Ogni condizione comprende 720 addestramenti di selezione e 30 finali, per un totale di 3\,000.
 
 \begin{table}[!htbp]
 \centering\small
@@ -9,17 +9,17 @@ La Tabella~2 di Alon e Yahav riprende la base da Errica et al. e aggiunge la var
 \midrule
 Alon e Yahav, Tabella 2 \cite{alon} & $58{,}2\pm6{,}0$ & $60{,}8\pm4{,}5$ & $+2{,}6$\\
 Progetto, PyG 2.7.0 & $58{,}17\pm4{,}00$ & $57{,}67\pm4{,}06$ & $-0{,}50$\\
-Progetto, ricostruzione \storico{} & non eseguita & $56{,}94\pm9{,}06$ & ---\\
+Progetto, ricostruzione \storico{} & $57{,}56\pm7{,}72$ & $56{,}94\pm9{,}06$ & $-0{,}61$\\
 \bottomrule
 \end{tabular*}
-\caption{Accuracy di test, media $\pm$ deviazione standard tra le dieci medie di fold. $\Delta$ indica \FA{} meno base nella stessa riga. I risultati locali conservano tutti i riaddestramenti.}\label{tab:main}
+\caption{Accuracy di test, media $\pm$ deviazione standard tra le dieci medie di fold. $\Delta$ indica \FA{} meno base nella stessa riga, calcolato prima degli arrotondamenti. Sono inclusi tutti i riaddestramenti.}\label{tab:main}
 \end{table}
 
 \subsection{Confronto a parità di operatori moderni}
 Arrotondata al decimo, la base moderna raggiunge il 58,2\% pubblicato, con una deviazione standard inferiore di 2 punti. La variante \FA{} moderna resta 3,13 punti sotto il riferimento. Rispetto alla propria base migliora in tre fold, pareggia al centesimo in uno e peggiora negli altri sei (Appendice~\ref{app:fold}). Il segno della differenza media cambia rispetto alla Tabella~2. Con questi dati non si può concludere che FA peggiori sistematicamente GraphSAGE.
 
-\subsection{La maggiore dispersione riguarda la ricostruzione storica}
-Con \storico{} lo scarto dalla media \FA{} pubblicata sale a 3,86 punti e la deviazione standard è circa doppia. Passando da una semantica all'altra cambia il vincitore in ciascuno dei dieci fold. Il confronto include dunque anche l'effetto della selezione. Per misurare il guadagno di FA con \storico{} occorre eseguire la base con gli stessi operatori e una propria ricerca.
+\subsection{Confronto a parità di operatori storici}
+Con \storico{} la base resta 0,64 punti sotto il riferimento e \FA{} 3,86 punti sotto. Il divario fra le due varianti è simile a quello moderno, ma cresce la dispersione fra fold per entrambe. In nove fold su dieci la stessa griglia produce vincitori diversi nelle due varianti. Solo nel fold 9 vince per entrambe il 57, con test del 61,67\% per la base e del 60,56\% per \FA{}.
 
 \begin{figure}[!htbp]
 \centering
@@ -27,4 +27,23 @@ Con \storico{} lo scarto dalla media \FA{} pubblicata sale a 3,86 punti e la dev
 \caption{GraphSAGE \FA{} con \storico{}. A sinistra, validation del vincitore col seed 11 (cerchio vuoto) e media dello stesso candidato riaddestrato con tre seed (punto pieno). A destra, test per seed e media del fold. Le bande evidenziano i due fold in cui ha vinto il candidato 55.}\label{fig:fold}
 \end{figure}
 
-I fold 3 e 7 scendono rispettivamente al 37,78\% e al 42,78\% sul test. La Figura~\ref{fig:fold} mostra che già sulla stessa validation i loro vincitori perdono oltre 30 punti in media al riaddestramento. Questo suggerisce di esaminare la selezione prima di attribuire il divario a una diversa difficoltà dei grafi di test.
+Nel fold 3 anche la base ottiene il proprio minimo, 42,22\%, mentre \FA{} scende al 37,78\%. Il fold 7 mostra invece la maggiore perdita relativa, dal 53,33\% al 42,78\%. La Figura~\ref{fig:fold} mostra che nei due fold la validation di \FA{} perde oltre 30 punti al riaddestramento.
+
+\clearpage
+\subsection{I risultati appaiati per fold, seed e grafo}\label{sec:paired}
+Con gli operatori storici \FA{} migliora in quattro fold, pareggia in uno e peggiora in cinque. Nei fold 3 e 7 la differenza media è $-7{,}50$ punti, negli altri otto $+1{,}11$. Le dieci differenze hanno mediana $-0{,}56$ e deviazione standard $4{,}78$ punti. Eliminando a turno un fold solo per misurare la sensibilità della media, il risultato varia tra $-1{,}42$ e $+0{,}49$. Il segno cambia solo quando si omette il fold 7.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.97\linewidth]{graphsage}
+\caption{GraphSAGE con \storico{}. Differenza di test sullo stesso fold e seed. Le linee verticali uniscono gli estremi osservati. L'ampiezza nel fold 7 riflette esiti divergenti dei tre training.}\label{fig:sagepaired}
+\end{figure}
+
+Per i seed 21, 22 e 23 i guadagni medi valgono rispettivamente $-3{,}33$, $+5{,}33$ e $-3{,}83$ punti. La dispersione tra seed entro lo stesso fold, misurata come nella Sezione~\ref{sec:intra}, passa da 3,68 a 7,18 punti. Tutti i training finali della base superano il 96\% almeno una volta. Pur abbinando i seed, possono cambiare gli iperparametri e le dimensioni dei pesi iniziali.
+
+\subsection{Da dove vengono le undici risposte corrette in meno?}
+Abbiamo ricostruito le predizioni dei checkpoint scelti e allineato i grafi per identificativo, fold e seed. Su 1\,800 valutazioni per variante, entrambe rispondono correttamente in 803 casi e sbagliano in 542. In 222 casi solo \FA{} risponde correttamente, in 233 solo la base. Il saldo è di $-11$ risposte, cioè $100\cdot(-11)/1\,800=-0{,}61$ punti. Contando i successi sui tre seed per ciascuno dei 600 grafi, \FA{} ne ottiene di più su 136 grafi, lo stesso numero su 324 e meno su 140.
+
+La piccola differenza aggregata nasconde esiti diversi nelle coppie di training. Nei quattro casi in cui \FA{} resta sotto il 39\% sul training, le risposte corrette sul test scendono da 111 a 76 ($-35$). Nelle altre 26 coppie salgono da 925 a 949 ($+24$). La distinzione è retrospettiva. Il saldo osservato localizza la perdita, senza stabilire quali risultati avrebbero prodotto i quattro training con un diverso metodo di ottimizzazione.
+
+\tema{Limite strutturale.} Nella base storica, per 26 grafi di test su 600 il diametro è al massimo pari alla profondità scelta per il fold. Per altri 543 è maggiore e 31 grafi sono disconnessi. FA modifica anche la raggiungibilità fra nodi. Il pooling legge già tutti i nodi e il compito potrebbe richiedere soltanto interazioni locali. Il diametro da solo non rivela la distanza necessaria per classificare il grafo.
