@@ -1,7 +1,7 @@
 \clearpage
 \section{Conclusioni e verifiche successive}
 \subsection{Due esiti diversi della riproduzione}
-Su ENZYMES la base moderna di GraphSAGE raggiunge la media pubblicata al decimo. Il vantaggio di \FA{} non emerge con nessuna delle due versioni degli operatori. Nella ricostruzione storica una configurazione additiva supera la selezione in due fold, ma quattro dei suoi sei riaddestramenti apprendono poco. L'annullamento del gradiente attraverso la ReLU spiega la difficoltà a recuperare dopo il crollo.
+Su ENZYMES la base moderna di GraphSAGE raggiunge la media pubblicata al decimo. Il vantaggio di \FA{} dipende dalla selezione. Con gli operatori storici solo una delle tre selezioni migliora sulla base fissa. Il seed con la validation più alta produce il test più basso. I dieci riaddestramenti distinti che restano sotto il 39\% sul training usano la somma. Il blocco della ReLU può ostacolare il recupero, ma in sette dei dieci checkpoint deboli nessun grafo di training ha $h=0$.
 
 Con GIN ritroviamo una prestazione di \FA{} vicina al valore pubblicato. Il confronto interno produce un piccolo vantaggio medio perché anche la base raggiunge un'accuracy elevata. Il guadagno medio vale $+1{,}33$, $+1{,}67$ e $+0{,}83$ punti rispettivamente per i seed 21, 22 e 23. Sottrarre il 59,6\% di Errica dal nostro 68,22\% mescolerebbe due esperimenti diversi.
 
@@ -34,4 +34,4 @@ Sui dieci fold il test sale dal 66,94\% al $67{,}56\pm5{,}39\%$. Delle 11 rispos
 
 Lo scarto dalla base di Errica sale da 7,34 a 7,96 punti. Nel nostro protocollo, includere il pooling medio nella griglia non spiega la base elevata. Il confronto principale tra GIN e \FA{} resta quello a griglia comune della Tabella~\ref{tab:gin}.
 
-\tema{Verifiche successive.} Per la stessa analisi su \FA{} mancano 21 riaddestramenti. Per GraphSAGE si potrebbe ripetere la selezione con seed diversi. Per studiare il contributo degli archi servirebbe un confronto a iperparametri fissi con almeno uno strato locale prima di FA e una misura diretta del trasferimento di informazione fra nodi distanti.
+\tema{Verifiche successive.} Per lo stesso controllo su GIN \FA{} mancano 21 riaddestramenti. Per GraphSAGE l'incrocio in Appendice~\ref{app:seed} permetterebbe di distinguere gli effetti di pesi iniziali e ordine dei batch. Una domanda diversa è se la scelta migliori mediando la validation su più seed, con la stessa regola per base e \FA{}. Per isolare il contributo degli archi servirebbe un confronto a iperparametri fissi e una misura diretta del trasferimento di informazione fra nodi distanti.

@@ -1,0 +1,35 @@
+\section{Stabilità delle scelte di GraphSAGE \FA{}}\label{app:repliche}
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Selezione 11} & \multicolumn{3}{c}{Selezione 12} & \multicolumn{3}{c}{Selezione 13}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Fold & ID & Test & Deboli & ID & Test & Deboli & ID & Test & Deboli \\
+\midrule
+\righe{repliche-fold}
+\bottomrule
+\end{tabular*}
+\caption{ID del vincitore, test medio in percentuale e numero di riaddestramenti deboli su tre. Le 90 valutazioni derivano da 75 training distinti. La selezione 12 riusa nove finali e la 13 ne riusa sei.}\label{tab:repliche-fold}
+\end{table}
+
+Solo il fold 5 mantiene lo stesso vincitore nelle tre selezioni. In 25 scelte su 30 il primo e il secondo distano al massimo un grafo di validation. In otto classificano correttamente lo stesso numero di grafi. Ad esempio, nel fold 4 con il seed 13 i candidati 49, 60 e 57 ottengono tutti 36 su 54. L'accuracy calcolata sui batch favorisce di pochi miliardesimi il 49.
+
+\subsection{Confronto fra somma e media a parità degli altri iperparametri}
+Per separare la ricerca degli iperparametri dall'aggregazione, consideriamo anche i candidati quando perdono. Le due coppie usano tre strati, learning rate $10^{-3}$ e arresto per accuracy. Cambia la riduzione in tutti gli strati, inclusi quelli locali.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rlrrrr@{}}
+\toprule
+ID & Aggregazione & Canali & Picco $<39\%$ & Picco $=100\%$ & Val. media (\%)\\
+\midrule
+\righe{repliche-controlli}
+\bottomrule
+\end{tabular*}
+\caption{Tutti i 30 training di selezione per candidato, dieci fold per tre seed. Le due colonne centrali contano i training in base al massimo di accuracy osservato sul training set.}
+\end{table}
+
+Nei finali del 55, i seed 21 e 23 restano sotto il 39\% in tutti e quattro i fold distinti. Con il 49 accade nei due fold al solo seed 22. Tutti i 57 training degli altri candidati superano la soglia. Al checkpoint del 55 nel fold 8 con seed 21, 357 grafi di training su 486 hanno $h=0$ dopo la ReLU. Negli altri nove checkpoint deboli il massimo è quattro. La misura riguarda i pesi scelti sulla validation, senza ricostruire i gradienti di tutte le epoche.
+
+\tema{Verifica.} I 1\,485 training aggiuntivi su logos hanno richiesto 15\,h 27\,min, con al massimo 24 processi da un thread, per 1\,074\,560 epoche. Abbiamo ricalcolato loss e accuracy dei 30 vincitori \FA{} sulla validation. Per i 105 finali distinti (30 base e 75 \FA{}) abbiamo ripetuto entrambe le valutazioni, su validation e test. Tutti i valori coincidono con i checkpoint. Nei fold 3, 7 e 9 del 55 coincidono anche le metriche di training e validation di 5\,819 epoche e i nove checkpoint con i controlli dell'Appendice~\ref{app:detail}.

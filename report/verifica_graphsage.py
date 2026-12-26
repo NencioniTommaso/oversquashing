@@ -48,12 +48,12 @@ def verify_campaign():
     with (ROOT / "table2-graphsage-folds.csv").open(newline="") as stream:
         for record, row in zip(result["folds"], csv.DictReader(stream), strict=True):
             assert row == {k: str(v) for k, v in record.items()}
-    return saved, winners
+    return saved, winners, records
 
 
-def verify_files(row, manifest):
-    path = ROOT / row["run_dir"]
-    record = registry_row(path / "summary.json", ROOT)
+def verify_files(row, manifest, root=ROOT):
+    path = root / row["run_dir"]
+    record = registry_row(path / "summary.json", root)
     assert all(row[k] == str(record.get(k, "")) for k in COLUMNS), path
     env = json.loads((path / "environment.json").read_text())
     assert all(env[k] == v for k, v in manifest["versions"].items()), path
@@ -69,8 +69,10 @@ def verify_files(row, manifest):
         assert all(torch.isfinite(t).all() for t in state.values() if torch.is_tensor(t)), path
     if row["stage"] == "selection":
         assert "test_acc" not in cp and "test_loss" not in cp
+    peak = 0.
     with (path / "metrics.csv").open(newline="") as stream:
         for i, epoch in enumerate(csv.DictReader(stream), 1):
+            peak = max(peak, float(epoch["train_acc"]))
             assert int(epoch["epoch"]) == i and float(epoch["lr"]) == lr, path
             assert all(math.isfinite(float(x)) for x in epoch.values()), path
             assert all(0 <= float(epoch[k]) <= 1 for k in ("train_acc", "val_acc")), path
@@ -78,10 +80,11 @@ def verify_files(row, manifest):
                 for k in ("train_loss", "train_acc", "val_loss", "val_acc"):
                     assert float(epoch[k]) == cp[k] == record[k], (path, k)
     assert i == record["epochs_run"], path
+    return peak
 
 
-def replay(row, graphs, split, predictions):
-    path = ROOT / row["run_dir"]
+def replay(row, graphs, split, predictions, root=ROOT):
+    path = root / row["run_dir"]
     config = json.loads((path / "config.json").read_text())
     variant, seed = row["variant"], int(row["seed"])
     torch.manual_seed(seed)
@@ -144,7 +147,7 @@ def main():
     if not __debug__:
         raise RuntimeError("Eseguire senza -O per mantenere attivi gli assert.")
     torch.set_num_threads(1)
-    manifest, winners = verify_campaign()
+    manifest, winners, _ = verify_campaign()
     with TemporaryDirectory() as tmp:
         (Path(tmp) / "ENZYMES.zip").symlink_to(Path("data/ENZYMES.zip").resolve())
         graphs = load_enzymes(Path(tmp))

@@ -1,0 +1,28 @@
+\subsection{Quanto dipende il risultato dal seed di selezione?}\label{sec:repliche}
+Dopo aver osservato i due fold critici, abbiamo ripetuto l'intera griglia di GraphSAGE \FA{} con \storico{} sui dieci fold, fissando in anticipo i seed 12 e 13. Ogni ricerca sceglie separatamente un candidato per fold. I seed finali rimangono 21, 22 e 23. Se coincide anche il candidato nello stesso fold, riusiamo i tre riaddestramenti. La base resta quella selezionata con il seed 11, pari al 57,56\%. Misuriamo quindi la sensibilità alla selezione sul solo lato \FA{}.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Validation (\%)} & & \multicolumn{2}{c}{Test (\%)} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){6-7}
+Seed & Scelta & Altri due & Finali & Deboli & Media & $\sigma$ & $\Delta$ (punti)\\
+\midrule
+\righe{repliche}
+\bottomrule
+\end{tabular*}
+\caption{Per i vincitori di ciascuna riga confrontiamo la validation alla selezione, quella degli stessi candidati sugli altri due seed di selezione e quella dei tre riaddestramenti. «Deboli» conta i training finali con picco sotto il 39\% su 30. $\Delta$ è lo scarto dalla base fissa.}\label{tab:repliche}
+\end{table}
+
+La selezione 13 ottiene la validation più alta e il test più basso. Per capire dove si perde il vantaggio, fissiamo i vincitori e leggiamo i risultati degli stessi candidati nelle altre due griglie sul medesimo split. Nelle sette vittorie dei candidati 49 e 55 la validation media scende dal 75,13\% al 53,17\%. Nelle altre 23 passa dal 73,03\% al 70,01\%. Il confronto usa gli stessi grafi di validation e misura quanto la scelta dipenda da un'esecuzione favorevole \cite{selection}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.97\linewidth]{repliche}
+\caption{Test medio dei tre riaddestramenti per fold. Il seed in legenda governa la ricerca degli iperparametri. I punti alla stessa altezza nei fold 0, 1, 3 e 5 corrispondono a finali condivisi.}\label{fig:repliche}
+\end{figure}
+
+Con il seed 12 i fold 3 e 7 recuperano insieme 50 risposte corrette rispetto all'11, a fronte di un saldo totale di $+45$ su 1\,800. Con il 13, nei fold 8 e 9 vince il 55. Da soli questi fold spiegano 107 delle 125 risposte perse rispetto al 12. Il divario fra le due repliche è di 6,94 punti. Solo la selezione 12 supera la base, in sette fold su dieci e di 1,89 punti in media. Sceglierla in base al test sovrastimerebbe il beneficio di FA. L'Appendice~\ref{app:repliche} esamina le configurazioni e le dipendenze fra repliche.
+
+Anche il 59,44\% del seed 12 resta 1,36 punti sotto il riferimento di Alon e Yahav e la dispersione supera di 1,93 punti il valore pubblicato. Il seed 13 perde 91 risposte rispetto alla base. Gli otto training deboli ne perdono 128, mentre gli altri 22 ne recuperano 37. Nessun risultato è escluso dalla stima.

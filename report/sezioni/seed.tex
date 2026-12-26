@@ -1,0 +1,34 @@
+\subsection{Che cosa controlla il seed di selezione?}\label{sec:seed}
+Per isolare il passaggio in cui nasce la variabilità, consideriamo un solo candidato prima di confrontarlo con gli altri 71. Scegliamo a posteriori il 55 di GraphSAGE \FA{} con \storico{} sul fold 9. Ha tre strati da 64 canali, aggregazione per somma, learning rate $10^{-3}$ e seleziona il checkpoint per accuracy di validation.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+Seed & Epoche & Picco train (\%) & Corretti su 54 & Validation (\%) & ID vincente\\
+\midrule
+11 & 537 & 35,80 & 17 & 31,48 & 57\\
+12 & 531 & 32,72 & 17 & 31,48 & 60\\
+13 & 1\,000 & 100,00 & 39 & 72,22 & 55\\
+\bottomrule
+\end{tabular*}
+\caption{Le metriche riguardano sempre il 55, anche quando perde la selezione. Soltanto l'ultima colonna descrive l'esito della griglia. Il picco è il massimo di training sull'intera esecuzione.}\label{tab:seed55}
+\end{table}
+
+Fra 11 e 13 il 55 classifica correttamente 22 grafi di validation in più sugli stessi 54, un divario di 40,74 punti. Con il 13 vince la selezione, ma nei tre riaddestramenti successivi il test medio è del 35,00\% (Appendice~\ref{app:repliche}). Come si conciliano queste osservazioni?
+
+\paragraph{Un seed governa più estrazioni.}
+Prima di ciascun candidato reimpostiamo i generatori di Python, NumPy e PyTorch con lo stesso seed della ricerca. È una nostra scelta di riproducibilità. Nel percorso di selezione del fork \cite{fork} non abbiamo trovato una regola esplicita equivalente. Su CPU il generatore di PyTorch alimenta prima l'inizializzazione di pesi e bias, poi le permutazioni dei grafi \cite{torchseed}. Gli split pubblici, gli iperparametri e le regole di arresto restano fissi. Cambiano il punto di partenza e la composizione dei mini-batch. I 486 grafi di training formano a ogni epoca 15 batch da 32 e uno da 6.
+
+Se $\theta_{t-1}$ sono i parametri prima del passo $t$ e $B_t$ il batch, il gradiente è
+\[
+ g_t=\left.\frac{1}{|B_t|}\sum_{G\in B_t}\nabla_\theta
+ \ell\bigl(f_{\theta}(G),y_G\bigr)\right|_{\theta=\theta_{t-1}}.
+\]
+Cambiare $\theta_0$ modifica il punto in cui calcoliamo il primo gradiente. Cambiare $B_1$ modifica gli esempi che lo determinano. Adam conserva medie mobili dei gradienti e dei loro quadrati \cite{adam}. I primi aggiornamenti possono così influenzare il resto del training, l'epoca scelta e l'arresto.
+
+\paragraph{Lo stesso seed garantisce gli stessi batch?}
+Dipende dalle estrazioni precedenti. Con il seed 11 i candidati 55 e 57 differiscono per l'aggregazione, ma hanno gli stessi parametri iniziali e lo stesso ordine dei grafi nelle due epoche verificate. Per il 49 la larghezza scende a 32 canali. L'inizializzazione consuma meno numeri casuali e il primo grafo cambia già al primo batch. Anche a parità di modello e seed, ripetere la stessa permutazione di posizioni su due fold diversi significa pescare da liste di grafi diverse.
+
+\paragraph{Che cosa passa al riaddestramento.}
+Ogni ricerca trasferisce solo la configurazione vincente. Con i seed 21, 22 e 23 ricreiamo pesi e ottimizzatore da zero. Riusiamo lo stesso risultato se coincidono fold, configurazione, seed finale e protocollo. Le tre selezioni misurano quindi la sensibilità della scelta complessiva. Per attribuire la variabilità ai due fattori occorre incrociare pesi iniziali e sequenze di batch. L'Appendice~\ref{app:seed} presenta il controllo sulle prime due epoche e il disegno per il training completo.

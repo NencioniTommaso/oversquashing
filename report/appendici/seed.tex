@@ -1,0 +1,32 @@
+\section{Separare inizializzazione e ordine dei batch}\label{app:seed}
+Per il candidato 55 sul fold 9 costruiamo tre stati iniziali $\theta_0^{(i)}$ e tre sequenze di permutazioni $\pi^{(j)}=(\pi_1^{(j)},\pi_2^{(j)},\ldots)$, con $i,j\in\{11,12,13\}$. In ogni riga fissiamo i pesi e i bias. In ogni colonna usiamo, epoca per epoca, gli stessi batch nello stesso ordine. Ogni cella riparte con Adam nuovo. Dodge et al. \cite{dodge} hanno distinto i due fattori nel fine-tuning di modelli linguistici. Qui li studiamo su grafi.
+
+\paragraph{Come ricostruiamo le sequenze.}
+Per ogni $j$ costruiamo il modello prima di estrarre gli indici. Il nostro sampler invoca \texttt{torch.randperm} sul generatore globale. In PyTorch 2.8 anche la creazione dell'iteratore del loader estrae un seed \cite{torchloader}. Ripercorriamo quindi training e validation nell'ordine originale. Il passaggio di validation consuma numeri casuali anche senza gradienti. Ometterlo cambierebbe i batch dell'epoca successiva. Nei riaddestramenti si aggiunge il passaggio di test, qui assente.
+
+Con il seed 11, la seconda epoca di training inizia dalle posizioni $(24,83,54,215)$ della lista di training, numerate da zero. Se saltiamo la prima validation otteniamo $(373,284,312,80)$. I pesi restano invariati durante la valutazione.
+
+Salviamo le permutazioni prima del confronto. In tutte le celle usiamo la sequenza di validation dell'11 per fissare il raggruppamento e limitare le differenze di arrotondamento. GraphSAGE non ha dropout. In GIN con dropout attivo andrebbero controllate separatamente anche le maschere, compresa quella del primo contributo in valutazione (Appendice~\ref{app:gin}).
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Stato iniziale & Ordine 11 & Ordine 12 & Ordine 13\\
+\midrule
+11 & 113,28 & 64,08 & 86,20\\
+12 &  69,38 & 57,88 & 87,61\\
+13 & 104,02 & 50,83 & 60,32\\
+\bottomrule
+\end{tabular}
+\caption{Controllo locale, nove esecuzioni di due epoche. Cross-entropy di training della seconda epoca, media dei batch pesata per numero di grafi. Le predizioni sono raccolte durante gli aggiornamenti.}\label{tab:seedcross}
+\end{table}
+
+Passando dall'ordine 11 al 13 la loss scende di 27,09 con i pesi 11 e sale di 18,22 con i pesi 12. Le differenze sono calcolate prima dell'arrotondamento. Questo cambio di segno mostra un'interazione iniziale. Sulla diagonale, rileggendo per controllo la validation nell'ordine storico, ritroviamo esattamente loss e accuracy dei due insiemi nei log delle prime due epoche.
+
+\paragraph{Esperimento proposto.}
+Estendere tutte le nove celle al protocollo di selezione, senza test. Per confrontare durate uguali proponiamo come esito $Y_{ij}$ la massima accuracy di training nelle prime 500 epoche, raggiunte da tutti prima dell'arresto. Misurare anche validation al checkpoint, gradienti e quota di vettori $h=0$. Le medie di riga e colonna descrivono i due effetti medi. Lo scarto dall'additività è
+\[
+ I_{ij}=Y_{ij}-\bar Y_{i\cdot}-\bar Y_{\cdot j}+\bar Y_{\cdot\cdot}.
+\]
+Una sola osservazione per cella descrive questi casi. Per stimare la stabilità del risultato servono altri seed e fold fissati in anticipo. Le due epoche osservate non stabiliscono quale fattore spieghi i fallimenti a fine training.

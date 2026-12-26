@@ -417,3 +417,132 @@ I comandi nel README usano `--fold`. Risultati separati nelle directory
 `results/ablation-fold-7` e `results/ablation-fold-9`. Analisi nella nota
 Windows 15 e in `results/ablation-comparison/analisi.md`. Nessun nuovo
 forward sul test. L'analisi resta esplorativa su fold scelti a posteriori.
+
+## 10. Seed di selezione e ordine dei batch
+
+**Risposta per l'orale.** Il seed di selezione stabilisce la sequenza di
+estrazioni casuali usata per addestrare ogni candidato della griglia. Nel
+nostro GraphSAGE su CPU influenza sia i parametri iniziali sia i grafi che
+contribuiscono a ciascun aggiornamento. Il vincitore è scelto sulla validation.
+Al riaddestramento trasferiamo soltanto gli iperparametri e ripartiamo con
+pesi e Adam nuovi. Cambiare il seed durante la ricerca può così cambiare il
+test finale anche lasciando fissi i tre seed dei riaddestramenti.
+
+Reimpostare il medesimo seed a ogni candidato di una ricerca è una nostra
+scelta di riproducibilità. Nel percorso di selezione del
+[fork pubblico](https://github.com/tech-srl/bottleneck/blob/bfe83b4a6dd7939ddb19cabea4f1e072f3c35432/gnn-comparison/evaluation/model_selection/HoldOutSelector.py)
+non abbiamo trovato la stessa regola esplicita. I valori 11, 12, 13, 21, 22
+e 23 sono quelli del progetto.
+
+### Dal codice all'effetto osservabile
+
+| Dove | Cosa succede | Conseguenza |
+| --- | --- | --- |
+| [Griglia](configs/benchmark.json) e [protocollo](protocol.py) | 72 candidati GraphSAGE, 10 fold predefiniti. Nella selezione originale il seed è 11. Le due repliche usano 12 e 13. | Il seed non estrae candidati, iperparametri o split. A parità esatta di accuracy di validation prevale l'ID più alto. |
+| [train.run](train.py) | Ogni run reimposta `random.seed`, `np.random.seed` e `torch.manual_seed` prima di costruire il modello. | Riutilizzare un processo dopo un altro candidato non continua la sequenza casuale del candidato precedente. Nel caso qui studiato è decisivo il generatore CPU di PyTorch. |
+| [SAGEConv142](models/pyg142.py) e [classificatore](models/graphsage.py) | Ogni convoluzione inizializza pesi e bias uniformemente in ±1/√d, con d canali in ingresso. Anche le due proiezioni lineari hanno parametri iniziali casuali. | Stesso seed e stessa sequenza di estrazioni danno lo stesso punto di partenza nell'ambiente controllato. Cambiare larghezza può spostare tutte le estrazioni successive. |
+| [BenchmarkSampler](dataset.py) | Ogni iterazione genera una permutazione delle posizioni locali con `torch.randperm`. | L'appartenenza dei grafi agli insiemi è fissa. Cambiano l'ordine e la composizione dei batch di ciascuna epoca. |
+| [training.fit](training.py) | In selezione passa da train a validation. Nei finali passa da train a test a validation. | Anche l'iterazione senza gradienti consuma numeri casuali. L'ordine dell'epoca seguente può cambiare senza che i pesi siano stati aggiornati in valutazione. |
+| [GIN](models/gin.py) | Con probabilità positiva si aggiunge il dropout. Nel benchmark resta attivo in valutazione sul contributo iniziale. | Per studiare GIN a parità di tutto il resto va controllata anche la sequenza delle maschere. GraphSAGE qui è privo di dropout. |
+
+In un passo di Adam il gradiente dipende dai parametri correnti e dal batch.
+Il primo e il secondo momento accumulano informazioni dai passi precedenti.
+Perciò lo stesso insieme di 486 grafi, diviso in 15 batch da 32 e uno da 6,
+può produrre traiettorie diverse anche a parità di parametri iniziali. La
+regola di early stopping resta la stessa. L'epoca scelta e la durata possono
+cambiare. Il monitor è fissato dal candidato, il test non determina la scelta.
+
+### Esempio verificabile, GraphSAGE +FA pyg142 sul fold 9
+
+Il 55 ha tre strati da 64 canali, aggregazione per somma, learning rate 0,001
+e monitor `val_acc`. I tre archivi di selezione riportano questi valori.
+
+| Seed | Picco train su tutte le epoche | Validation del 55 | Vincitore |
+| --- | ---: | ---: | ---: |
+| 11 | 35,80% | 17/54 = 31,48% | 57 |
+| 12 | 32,72% | 17/54 = 31,48% | 60 |
+| 13 | 100,00% | 39/54 = 72,22% | 55 |
+
+Fra 11 e 13 ci sono 22 risposte corrette in più sugli stessi 54 grafi. Le
+tre prove cambiano contemporaneamente parametri e permutazioni. Nemmeno la
+ricorrenza dei finali deboli del 55 con 21 e 23 nei fold 3, 7, 8 e 9 basta ad
+attribuirne la causa ai soli pesi. Lo stesso seed può ripetere anche gli
+indici locali, che su fold diversi individuano grafi diversi.
+
+### Come distinguere i due fattori
+
+Il [controllo breve](report/verifica_seed.py) ricostruisce tre stati iniziali
+e tre sequenze di permutazioni. Fissa una copia dei parametri per riga e
+l'ordine di ogni epoca per colonna. Un nuovo Adam parte senza momenti in
+ogni cella. In tutte le celle usiamo lo stesso ordine di validation per
+ciascuna epoca. [Comando e dati necessari](report/README.md#separare-pesi-iniziali-e-ordine-dei-batch).
+
+| Loss di training all'epoca 2 | Ordine 11 | Ordine 12 | Ordine 13 |
+| --- | ---: | ---: | ---: |
+| Pesi 11 | 113,28 | 64,08 | 86,20 |
+| Pesi 12 | 69,38 | 57,88 | 87,61 |
+| Pesi 13 | 104,02 | 50,83 | 60,32 |
+
+Lungo una riga cambia l'ordine dei batch. Lungo una colonna cambia
+l'inizializzazione. Passando dall'ordine 11 al 13 la loss scende di 27,09
+con i pesi 11 e sale di 18,22 con i pesi 12, prima dell'arrotondamento.
+Questa è un'interazione nelle prime epoche. La loss qui è la media per
+grafo durante gli aggiornamenti. Per spiegare i fallimenti servono le
+traiettorie lunghe.
+
+**Perché materializzare gli indici.** Il sampler del progetto chiama
+`torch.randperm` senza generatore esplicito. Impostare solo il generatore
+del loader lascerebbe la permutazione legata allo stato globale. In PyTorch
+2.8 anche creare l'iteratore del loader consuma un'estrazione. Per il 55,
+seed 11, la seconda epoca inizia dalle posizioni 24, 83, 54, 215. Saltando
+la prima validation inizia da 373, 284, 312, 80. Nel controllo conserviamo
+prima l'intera sequenza storica e poi la riproduciamo tramite `FixedSampler`.
+La sottoclasse di `BenchmarkSampler` conserva inoltre il criterio di
+arrotondamento del progetto in `training._run_epoch`. Per uno studio nuovo
+si può invece passare un `torch.Generator` dedicato alla chiamata
+`torch.randperm` del sampler. Ripartire da quel seed senza consumare le
+estrazioni del modello cambierebbe la sequenza storica.
+
+**Campagna implementata, in attesa dei risultati completi.** [seed_study.py](seed_study.py)
+permette di ripetere tutte e nove le celle fino all'arresto
+con la stessa validation comune, senza test. Confrontare il massimo di
+accuracy di training sulle prime 500 epoche a durata comune, la validation
+al checkpoint e le curve di gradienti e attivazioni. Esaminare le medie per
+riga e colonna e gli scarti dall'additività. Il fold 9 è stato individuato
+a posteriori. Una verifica su altri fold e nuovi seed fissati prima di
+osservarli serve per valutare la generalità del risultato. Per testare
+invece la robustezza della selezione, si può mediare la validation di ogni
+candidato su più seed, usando la stessa procedura per base e +FA.
+
+Riferimenti nel [report, §5.5 e appendice G](report/report.pdf), nella
+[documentazione di PyTorch 2.8](https://docs.pytorch.org/docs/2.8/notes/randomness.html),
+nel [codice del DataLoader](https://github.com/pytorch/pytorch/blob/v2.8.0/torch/utils/data/dataloader.py#L697-L703)
+e in [Dodge et al.](https://arxiv.org/abs/2002.06305) per il disegno sperimentale.
+
+### Controlli nel codice della campagna
+
+Il processo principale prepara prima di avviare i worker tre copie dei
+parametri iniziali, tre tensori di training di forma `[1000, 486]` e un
+solo tensore di validation di forma `[1000, 54]`. Ogni riga corrisponde
+a un'epoca. I tensori degli indici sono interi a 64 bit, su CPU, senza
+gradienti. Per riprodurre le colonne 12 e 13 bisogna consumare anche
+le estrazioni di validation originali, prima di sostituirne l'ordine
+con quello comune. In `controls.pt` restano solo i dati che servono per
+l'incrocio. L'inizializzazione viene copiata nel modello di ciascuna cella
+con `load_state_dict`. Ogni cella crea il proprio ottimizzatore.
+
+Gli hook di `Trace` registrano il gradiente dopo il backward e prima
+del passo di Adam. La misura `silent_pct` considera tutti i 486 grafi,
+con i pesi incontrati nei rispettivi batch. Per confrontare a pesi fissi
+le epoche successive, `probe_silent_pct` valuta anche i primi 32 grafi
+della lista di training a fine epoca senza gradienti. Sono sempre gli
+stessi grafi in tutte le celle. La sonda legge l'ingresso di `fc2` di
+forma `[32, 64]`. Conta le righe con tutte e 64 le componenti nulle.
+Questa misura sulla sonda descrive un sottoinsieme del training.
+
+Oltre ai parametri, la ripresa carica i momenti di Adam, il miglior
+checkpoint, le posizioni nei CSV e lo stato dei generatori. Se sono
+concluse dieci epoche ripartiamo dalla riga di indice 10 dei tensori,
+cioè l'undicesima epoca. Un riavvio dai soli pesi cambierebbe la storia
+dell'ottimizzatore e l'early stopping. Vedi i [test sintetici](tests/test_seed_study.py)
+e i [comandi](README.md#campagna-completa-per-separare-i-due-fattori).

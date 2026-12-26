@@ -217,7 +217,7 @@ def paired_graphsage(base, fa):
     print("Differenze per seed", delta.mean(axis=0), "per fold", delta.mean(axis=1))
     print("Dispersione tra fold e mediana dei delta", delta.mean(axis=1).std(), np.median(delta.mean(axis=1)))
     print("Dispersione interna", *(np.sqrt(x.var(axis=1).mean()) * 100 / 60 for x in (b, a)))
-    weak = np.array([[r["peak"] < 40 for r in f["runs"]] for f in fa])
+    weak = np.array([[r["peak"] < 39 for r in f["runs"]] for f in fa])
     assert min(r["peak"] for f in base for r in f["runs"]) > 96
     for mask in (weak, ~weak):
         print("Coppie, risposte corrette base e FA, contributo", mask.sum(), b[mask].sum(),
@@ -291,6 +291,67 @@ def comparison(base, modern, historical_base, historical):
              handlelength=1.1, columnspacing=.9, handletextpad=.3)
     fig.subplots_adjust(left=.085,right=.995,bottom=.26,top=.89,wspace=.10)
     finish(fig, "selezione")
+
+
+def replicas():
+    """Usa i checkpoint e le griglie controllati da report.verifica_repliche."""
+    root = RES / "analisi-repliche-graphsage"
+    records = read(root / "fold.csv")
+    selections = read(root / "selezioni.csv")
+    ref = json.loads((RES / "graphsage-fa-replicas/comparison.json").read_text())
+    assert len(records) == 30 and len(selections) == 2160
+    table, by_seed = [], {}
+    for stats in ref["series"]:
+        seed = stats["selection_seed"]
+        rows = [r for r in records if int(r["selection_seed"]) == seed]
+        assert [int(r["fold"]) for r in rows] == list(range(10))
+        by_seed[seed] = rows
+        scores = [float(r["test_pct"]) for r in rows]
+        delta = mean(float(r["delta_pp"]) for r in rows)
+        # Le predizioni sono intere, mentre il benchmark arrotonda a float32
+        # le percentuali per batch prima di ricomporre i conteggi.
+        np.testing.assert_allclose([mean(scores), pstdev(scores), delta],
+                                   [stats["test_mean_pct"], stats["test_std_pct"], stats["delta_base_pp"]],
+                                   atol=2e-6, rtol=0)
+        vals = [num(mean(float(r[key]) for r in rows))
+                for key in ("selected_pct", "other_pct", "final_val_pct")]
+        table.append(row(seed, *vals, sum(int(r["weak"]) for r in rows),
+                         num(mean(scores)), num(pstdev(scores)), f"{delta:+.2f}".replace(".", ",")))
+    save("repliche", table)
+    detail = []
+    for f in range(10):
+        fields = []
+        for seed in (11, 12, 13):
+            r = by_seed[seed][f]
+            fields.extend([r["candidate"], num(r["test_pct"]), r["weak"]])
+        detail.append(row(f, *fields))
+    save("repliche-fold", detail)
+    controls = []
+    for cid in (49, 51, 55, 57):
+        runs = [r for r in selections if int(r["candidate"]) == cid]
+        assert len(runs) == 30
+        peaks = [float(r["peak_pct"]) for r in runs]
+        controls.append(row(cid, "somma" if cid in (49, 55) else "media", 32 if cid < 55 else 64,
+                            sum(x < 39 for x in peaks), sum(x == 100 for x in peaks),
+                            num(mean(float(r["val_pct"]) for r in runs))))
+    save("repliche-controlli", controls)
+
+    fig, ax = plt.subplots(figsize=(6.3, 2.45))
+    style(ax)
+    x = np.arange(10)
+    base = [int(r["base"]) / 1.8 for r in by_seed[11]]
+    ax.hlines(base, x - .35, x + .35, color=INK, lw=1.6, label="Base fissa", zorder=2)
+    for seed, color, marker in ((11, BLUE, "o"), (12, TEAL, "^"), (13, RED, "s")):
+        rows = by_seed[seed]
+        y = [float(r["test_pct"]) for r in rows]
+        ax.scatter(x + (seed - 12) * .19, y, color=color, marker=marker, s=22,
+                   edgecolor="white", lw=.4, label=f"+FA, seed {seed}", zorder=3)
+    ax.set(xticks=x, xlim=(-.55, 9.55), ylim=(30, 75), yticks=range(30, 76, 10),
+           xlabel="Fold", ylabel="Accuracy di test (%)")
+    ax.legend(loc="lower center", bbox_to_anchor=(.5, 1.01), ncol=4, frameon=False,
+              columnspacing=1.45, handletextpad=.45, borderaxespad=0)
+    fig.tight_layout(pad=.2)
+    finish(fig, "repliche")
 
 
 def gradients():
@@ -401,6 +462,7 @@ if __name__ == "__main__":
     FIG.mkdir(exist_ok=True)
     comparison(campaign("graphsage","base"), campaign("graphsage","fa"),
                campaign("graphsage-pyg142","base"), campaign("graphsage-pyg142","fa"))
+    replicas()
     gin_comparison()
     gradients()
     interventions()

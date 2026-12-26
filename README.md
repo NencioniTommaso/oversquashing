@@ -8,6 +8,9 @@ documenta la riproduzione di GraphSAGE, la diagnosi dei gradienti e gli esperime
 sui fold 3, 7 e 9. Con gli operatori storici la base GraphSAGE ottiene 57,56 ± 7,72%
 e +FA 56,94 ± 9,06%. Le sezioni 4 e 5 e l'appendice A riportano il confronto per fold
 e seed e le [verifiche sui checkpoint](report/README.md#verificare-i-checkpoint-graphsage).
+La sezione 5.4 e l'appendice F esaminano due ulteriori selezioni di GraphSAGE
++FA. Mantenendo fissa la base, la differenza di test passa da −0,61 punti
+(seed 11) a +1,89 (seed 12) e −5,06 (seed 13).
 Per GIN con operatori storici abbiamo ottenuto 66,94 ± 4,78% per la base
 e 68,22 ± 6,41% per +FA. La sezione 8 e l'appendice E discutono selezione, dropout e
 dipendenza dagli archi. I [sorgenti LaTeX e le
@@ -340,6 +343,13 @@ candidato nello stesso fold, i tre training finali sono condivisi. Il totale
 riportate tutte separatamente. Condividono i test e parte dei training.
 Non scegliere il seed che si avvicina di più al paper.
 
+Le due repliche su logos hanno richiesto 15 h 27 min con al massimo 24 worker
+da un thread, 1.440 selezioni e 45 riaddestramenti. Con il seed 12 il test
+è 59,44 ± 6,43%, con il 13 è 52,50 ± 11,98%. Il divario rimane descrittivo,
+dato che i fold e parte dei training sono condivisi.
+Per replicare i controlli sui dati scaricati segui la
+[verifica delle repliche](report/README.md#verificare-le-repliche-di-graphsage-fa).
+
 Dalla radice del progetto, nell'ambiente della campagna di partenza, il primo
 comando verifica l'archivio e mostra il piano. Il secondo avvia entrambe le
 repliche. Prima del training devono coincidere anche versioni, dati, codice,
@@ -347,7 +357,7 @@ device e thread con il manifest originale.
 
 ```bash
 python replicate_graphsage.py --dry-run
-python -u replicate_graphsage.py --workers 12 --threads 1 --device cpu
+python -u replicate_graphsage.py --workers 24 --threads 1 --device cpu
 ```
 
 In alternativa, per lasciarlo in esecuzione in una sessione tmux sul server
@@ -355,12 +365,12 @@ con la virtualenv in `.venv`, esegui dalla radice della repo
 
 ```bash
 tmux new-session -d -s sage-repliche -c "$PWD" \
-  '.venv/bin/python -u replicate_graphsage.py --workers 12 >> results/graphsage-fa-replicas.log 2>&1'
+  '.venv/bin/python -u replicate_graphsage.py --workers 24 >> results/graphsage-fa-replicas.log 2>&1'
 tail -f results/graphsage-fa-replicas.log
 ```
 
 Per leggere lo stato in un altro terminale usa
-`python replicate_graphsage.py --status --workers 12`. La stima durante
+`python replicate_graphsage.py --status --workers 24`. La stima durante
 la selezione esclude i finali. Se il processo si interrompe, aggiungi
 `--resume` al comando Python di avvio. Il programma verifica i run completi,
 conserva i tentativi incompleti e li ripete dal principio.
@@ -373,6 +383,69 @@ selezione che ha generato i tre finali. Per controllare una copia scaricata
 servono la directory delle repliche completa e l'archivio di partenza.
 Usa `replicate_graphsage.py --status` perché `summarize.py` su una singola
 cartella non vede i risultati condivisi.
+
+### Che cosa cambia con il seed di selezione?
+
+Su GraphSAGE il seed governa sia pesi e bias iniziali sia le permutazioni
+dei grafi. Per il candidato 55 sul fold 9 i seed 11, 12 e 13 danno 17, 17
+e 39 risposte corrette sugli stessi 54 grafi di validation. Per distinguere
+i due fattori abbiamo incrociato le tre inizializzazioni con i tre ordini
+di training per due epoche, senza test. I seed dei finali restano 21, 22 e 23.
+
+Vedi [spiegazione per l'orale](IMPLEMENTAZIONE.md#10-seed-di-selezione-e-ordine-dei-batch),
+[report, §5.5 e appendice G](report/report.pdf) e
+[istruzioni per ripetere il controllo breve](report/README.md#separare-pesi-iniziali-e-ordine-dei-batch).
+
+#### Campagna completa per separare i due fattori
+
+Dalla radice della repo, con la venv attiva, servono le dipendenze del
+progetto, `data/ENZYMES.zip` e `data/splits/ENZYMES_splits.json`. La
+campagna non richiede i risultati precedenti. Su CPU ci sono nove
+combinazioni indipendenti e al massimo nove processi con un thread ciascuno.
+
+```bash
+python -u seed_study.py --device cpu --workers 9
+```
+
+Per leggere i progressi o rivedere le due matrici a fine campagna esegui
+
+```bash
+python seed_study.py --status
+```
+
+Per riprendere dopo un'interruzione, dallo stesso ambiente e con gli
+stessi sorgenti e dati, esegui
+
+```bash
+python -u seed_study.py --device cpu --workers 9 --resume
+```
+
+Lo studio [seed_study.py](seed_study.py) fissa GraphSAGE +FA `pyg142`,
+fold 9 e candidato 55. Incrocia pesi iniziali 11, 12, 13 e ordini di
+training 11, 12, 13. La validation segue la sequenza 11 in tutte le
+celle. Il limite è 1.000 epoche, patience 500, monitor `val_acc` con
+preferenza per l'ultima epoca a pari accuracy. Il test è escluso.
+
+L'output predefinito è `results/graphsage-fa-seed-study/`.
+
+- `study.json` e `controls.pt` conservano le condizioni e gli stati iniziali
+  con le sequenze di permutazioni.
+- `init-11/order-13/` è ad esempio la cella con pesi 11 e ordine 13.
+  Ogni cella contiene `run.json`, `steps.csv`, `epochs.csv`, `resume.pt`
+  e `best.pt`. Stato e checkpoint di ripresa si aggiornano ogni dieci
+  epoche e alla fine. Le righe successive all'ultimo checkpoint vengono
+  ricalcolate dopo un'interruzione. I risultati conclusi vengono verificati
+  e saltati.
+- `summary.csv` riporta i nove esiti. `peak_common_pct` è il picco di
+  accuracy di training nelle prime 500 epoche. `peak_all_pct` copre
+  l'intero training. `val_pct` riguarda il checkpoint scelto.
+  `summary.json` aggiunge le medie per riga e colonna e i residui
+  di interazione in punti percentuali per picco comune e validation.
+
+Per una prova breve aggiungi `--epochs 12 --output-dir results/seed-pilot`.
+In questo caso l'orizzonte comune scende a 12 epoche. Usa lo stesso
+`--output-dir` per `--status` o `--resume`. Su una GPU disponibile
+puoi usare `--device cuda --workers 1` in una directory distinta.
 
 ### Diagnosi dei gradienti sul candidato 55
 
