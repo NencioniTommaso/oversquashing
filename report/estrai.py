@@ -457,12 +457,83 @@ def interventions():
     finish(fig, "interventi")
 
 
+def crossed_seeds():
+    """Usa i controlli sui checkpoint generati da report.verifica_incrocio."""
+    root = RES / "analisi-incrocio-graphsage"
+    cells = read(root / "celle.csv")
+    seeds = (11, 12, 13)
+    assert [(int(c["init"]), int(c["order"])) for c in cells] == [(i,j) for i in seeds for j in seeds]
+    arrays = [np.array([float(c[key]) for c in cells]).reshape(3,3)
+              for key in ("peak_common_pct", "val_pct")]
+    matrices = []
+    for arr in arrays:
+        arr = np.vstack([arr, arr.mean(axis=0)])
+        matrices.append(np.column_stack([arr, arr.mean(axis=1)]))
+    lines = []
+    for k, label in enumerate([*seeds, "Media"]):
+        if k == 3:
+            lines.append(r"\midrule")
+        lines.append(row(label, *(num(x) for matrix in matrices for x in matrix[k])))
+    save("incrocio", lines)
+    save("incrocio-quote", [
+        row(label, *(num(r[key]) for key in ("init_pct", "order_pct", "residual_pct")))
+        for label, r in zip(("Picco di training", "Validation"), read(root / "quote.csv"), strict=True)])
+    detail = []
+    for c in cells:
+        if c["order"] == "11" and detail:
+            detail.append(r"\midrule")
+        detail.append(row(c["init"], c["order"], c["epochs"], c["best_epoch"], c["first_zero"],
+                          c["first_half"], num(c["best_train_pct"]), c["resume_silent"],
+                          num(c["resume_train_pct"]), c["zero_batches"]))
+    save("incrocio-stati", detail)
+    save("incrocio-pareggi", [
+        row(r["epoch"], r["validation_seed"], r["first32"], r["last22"],
+            f'{100*float(r["val_acc"]):.8f}'.replace(".", ","))
+        for r in read(root / "ordini-validation.csv")])
+
+    data = read(root / "epoche.csv")
+    assert len(data) == sum(int(c["epochs"]) for c in cells)
+    curves = {j: [r for r in data if r["init"] == "13" and int(r["order"]) == j] for j in seeds}
+    save("incrocio-crollo", [
+        row(r["epoch"], num(100*float(r["train_acc"])), num(r["active"]), num(r["silent_pct"]),
+            num(r["median_grad"]), num(r["max_grad"]), f'{float(r["max_delta"]):.4f}'.replace(".", ","))
+        for r in curves[13] if 643 <= int(r["epoch"]) <= 649])
+    fig, grid = plt.subplots(2, 2, figsize=(6.3, 3.8), sharex="col")
+    for j, color, ls in zip(seeds, (TEAL, RED, BLUE), ("--", "-", "-.")):
+        series = curves[j]
+        x = np.arange(1, len(series)+1)
+        assert all(int(r["epoch"]) == e for r,e in zip(series,x,strict=True))
+        kwargs = dict(color=color, ls=ls, lw=1.2, label=f"Ordine {j}")
+        for axis, key in zip(grid[:,0], ("active", "median_grad")):
+            axis.plot(x[:40], [float(r[key]) for r in series[:40]], **kwargs)
+        train = np.array([100*float(r["train_acc"]) for r in series])
+        smooth = np.convolve(train, np.ones(10), mode="full")[:len(x)] / np.minimum(x,10)
+        grid[0,1].plot(x, smooth, **kwargs)
+        grid[1,1].plot(x, [float(r["silent_pct"]) for r in series], **kwargs)
+    titles = ("A    Unità attive per grafo", "B    Accuracy di training (%)",
+              "C    Norma del gradiente", "D    Grafi con vettore nullo (%)")
+    for ax, title in zip(grid.flat, titles):
+        style(ax)
+        ax.set_title(title, loc="left")
+    grid[0,0].set(ylim=(0,32), yticks=[0,10,20,30], xlim=(1,40), xticks=[1,10,20,30,40])
+    grid[1,0].set_yscale("log")
+    grid[1,0].yaxis.set_minor_locator(NullLocator())
+    for ax in grid[:,1]:
+        ax.set(ylim=(-4,104), yticks=[0,25,50,75,100], xlim=(0,1000), xticks=[0,200,400,600,800,1000])
+    for ax in grid[1]:
+        ax.set_xlabel("Epoca")
+    fig.legend(*grid[0,0].get_legend_handles_labels(), loc="lower center", ncol=3, frameon=False)
+    fig.subplots_adjust(left=.085, right=.985, bottom=.20, top=.93, hspace=.34, wspace=.23)
+    finish(fig, "incrocio")
+
+
 if __name__ == "__main__":
     TAB.mkdir(exist_ok=True)
     FIG.mkdir(exist_ok=True)
     comparison(campaign("graphsage","base"), campaign("graphsage","fa"),
                campaign("graphsage-pyg142","base"), campaign("graphsage-pyg142","fa"))
     replicas()
+    crossed_seeds()
     gin_comparison()
     gradients()
     interventions()

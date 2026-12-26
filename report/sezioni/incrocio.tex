@@ -1,0 +1,40 @@
+\subsection{Quando lo stesso ordine aiuta un modello e ne penalizza un altro}\label{sec:incrocio}
+Sul fold 9 riaddestriamo il 55 di GraphSAGE \FA{} con \storico{} in nove condizioni. Ciascuna riga della Tabella~\ref{tab:incrocio} parte dagli stessi pesi e bias. Ciascuna colonna ripete la stessa sequenza di mini-batch, con una permutazione diversa a ogni epoca. Adam riparte da zero in ogni cella. Fissiamo la sequenza di validation del seed 11 per tutti e nove i training ed escludiamo il test. Le verifiche sulle estrazioni sono in Appendice~\ref{app:seed}.
+
+Il primo esito, stabilito prima dei training completi, è il picco di accuracy di training nelle prime 500 epoche. Tutti i run raggiungono questo limite. Il secondo esito è la validation al checkpoint scelto sull'intera traiettoria, con la regola di arresto della Sezione~\ref{sec:protocollo}.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{Picco di training (\%)} & \multicolumn{4}{c}{Validation (\%)}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Pesi / ordine & 11 & 12 & 13 & Media & 11 & 12 & 13 & Media\\
+\midrule
+\righe{incrocio}
+\bottomrule
+\end{tabular*}
+\caption{Le tre celle sulla diagonale di ciascuna matrice riprendono gli abbinamenti originali di pesi e ordine di training. L'ordine di validation può spostare il checkpoint a parità di predizioni (Appendice~\ref{app:pareggi}). Ogni cella corrisponde a una singola esecuzione.}\label{tab:incrocio}
+\end{table}
+
+\paragraph{Da dove vengono le 22 risposte in più?}
+Consideriamo prima i quattro angoli della matrice di validation. Confrontando i pesi 11 e 13 a ordine 11 fisso passiamo da 17 a 36 risposte corrette. Cambiando poi l'ordine da 11 a 13 passiamo da 36 a 39. Invertendo i due cambi otteniamo $17\to20\to39$. In entrambi i percorsi l'inizializzazione vale 19 risposte e l'ordine ne vale tre. È una proprietà di questo confronto specifico.
+
+\paragraph{Che cosa cambia includendo il seed 12.}
+Con i pesi 12 il picco rimane fra il 32,72\% e il 33,95\% per tutti e tre gli ordini. Con i pesi 13 due ordini superano il 97\%, ma l'ordine 12 ferma il picco al 31,89\%. Proprio questo ordine dà il picco più alto con i pesi 11.
+
+Il cambio di segno si legge anche contando le risposte corrette in validation. Passando dall'ordine 11 al 12, con i pesi 11 si passa da 17 a 27 grafi corretti su 54. Con i pesi 13 si passa da 36 a 16. La differenza fra gli effetti è $(10-(-20))/54$, pari a 55,56 punti. La media di colonna attenua queste variazioni di segno opposto.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Esito & Inizializzazione & Ordine & Interazione e residuo\\
+\midrule
+\righe{incrocio-quote}
+\bottomrule
+\end{tabular*}
+\caption{Percentuale della somma totale dei quadrati fra le nove celle. Il calcolo usa i dati prima dell'arrotondamento (Appendice~\ref{app:seed}).}\label{tab:quote}
+\end{table}
+
+L'ordine ha un effetto medio contenuto, ma il suo effetto su una specifica inizializzazione può essere grande. Una sola osservazione per cella lascia inseparabili l'interazione e un eventuale errore residuo. Le quote descrivono questo fold scelto a posteriori e questi tre seed per fattore. Per stimare il beneficio di FA rispetto alla base servirebbe ripetere il confronto su entrambe le varianti e su più fold.

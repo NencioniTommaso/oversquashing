@@ -390,11 +390,18 @@ Su GraphSAGE il seed governa sia pesi e bias iniziali sia le permutazioni
 dei grafi. Per il candidato 55 sul fold 9 i seed 11, 12 e 13 danno 17, 17
 e 39 risposte corrette sugli stessi 54 grafi di validation. Per distinguere
 i due fattori abbiamo incrociato le tre inizializzazioni con i tre ordini
-di training per due epoche, senza test. I seed dei finali restano 21, 22 e 23.
+di training prima per due epoche, poi fino all'arresto, sempre senza test.
+I seed dei finali restano 21, 22 e 23.
+
+Con i pesi 13 il picco di training nelle prime 500 epoche vale 97,74%,
+31,89% e 98,56% rispettivamente con gli ordini 11, 12 e 13. L'ordine 12
+dà invece il picco migliore con i pesi 11. Nei nove checkpoint scelti
+nessun grafo di training presenta il vettore interamente nullo dopo
+la ReLU. Agli ultimi pesi ne troviamo da 458 a 486 su 486.
 
 Vedi [spiegazione per l'orale](IMPLEMENTAZIONE.md#10-seed-di-selezione-e-ordine-dei-batch),
-[report, §5.5 e appendice G](report/report.pdf) e
-[istruzioni per ripetere il controllo breve](report/README.md#separare-pesi-iniziali-e-ordine-dei-batch).
+[report, sezioni 5.5–5.6 e 6.3, appendici G–I](report/report.pdf) e
+[istruzioni di verifica](report/README.md#verificare-le-nove-traiettorie-del-fold-9).
 
 #### Campagna completa per separare i due fattori
 
@@ -446,6 +453,69 @@ Per una prova breve aggiungi `--epochs 12 --output-dir results/seed-pilot`.
 In questo caso l'orizzonte comune scende a 12 epoche. Usa lo stesso
 `--output-dir` per `--status` o `--resume`. Su una GPU disponibile
 puoi usare `--device cuda --workers 1` in una directory distinta.
+
+### Confronto tra Adam storico e moderno
+
+[adam_study.py](adam_study.py) incrocia le nove combinazioni precedenti con
+GraphSAGE base e +FA e con due modi di calcolare il primo momento di Adam.
+Servono gli stessi dati e lo stesso ambiente di `seed_study.py`. Per isolare
+la differenza, entrambi i metodi girano sul PyTorch del progetto.
+[Dettagli e limiti del confronto](IMPLEMENTAZIONE.md#11-adam-storico-e-moderno).
+
+Dalla radice della repo, in una shell con la venv attiva, avvia la campagna
+completa su CPU con un thread per processo. Ogni processo esegue una
+coppia di training. Su una macchina più piccola riduci `--workers`.
+
+```bash
+python -u adam_study.py --device cpu --workers 18
+```
+
+Per seguire l'avanzamento da un'altra shell usa
+
+```bash
+python adam_study.py --status
+```
+
+Per riprendere dopo un'interruzione usa gli stessi dati, sorgenti e
+ambiente. È possibile cambiare il numero di processi.
+
+```bash
+python -u adam_study.py --device cpu --workers 18 --resume
+```
+
+Lo stato si aggiorna dopo la prima epoca, ogni 10 e all'arresto di ciascun
+modello. La spunta indica che il singolo training ha terminato, anche
+prima dell'epoca 1.000. La ripresa verifica e salta le coppie già concluse.
+Ricalcola le epoche successive all'ultimo checkpoint congiunto.
+
+Se trova in `results/graphsage-fa-seed-study/` i nove controlli completi e
+compatibili, lo script memorizza le impronte dei log originali e verifica
+a fine campagna se i nuovi log +FA moderni sono identici. Le nove
+ripetizioni servono per calcolare le distanze a ogni passo. In assenza
+dell'archivio si eseguono comunque le 18 coppie e il confronto con i
+vecchi log risulta assente.
+
+Scarica l'intera cartella `results/graphsage-adam/` dopo la conclusione.
+Puoi controllare la copia locale in sola lettura senza i dati originari.
+
+```bash
+python adam_study.py --verify
+```
+
+- `study.json` e `controls.pt` identificano condizioni, pesi e permutazioni.
+- In `fa/init-13/order-12/`, per esempio, ci sono `run.json`, `resume.pt`
+  e `distance.csv`. Sotto `modern/` e `historical/` sono separati i
+  log per batch ed epoca e il rispettivo `best.pt`.
+- `summary.csv` contiene 36 righe. `paired.csv` riporta 18 differenze
+  storico meno moderno in punti percentuali, i passi in comune, il
+  primo passo divergente e la distanza relativa all'ultimo passo comune.
+  `replay_matches` è vuoto quando manca un riferimento applicabile.
+  `summary.json` include le medie delle differenze e l'interazione +FA meno base.
+
+Per una prova breve aggiungi `--epochs 2 --output-dir results/adam-pilot`.
+Indica lo stesso `--output-dir` per stato, ripresa e verifica. Su CUDA usa
+`--device cuda --workers 1` in una directory distinta. Il riferimento
+della campagna precedente è su CPU.
 
 ### Diagnosi dei gradienti sul candidato 55
 

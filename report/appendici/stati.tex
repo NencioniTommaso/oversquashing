@@ -1,0 +1,34 @@
+\section{Gradienti, aggiornamenti e stati salvati sul fold 9}\label{app:stati}
+Per ogni epoca misuriamo $h$ durante il training, con i parametri correnti di ciascun batch. Al termine dell'epoca ripetiamo il forward senza gradienti sui primi 32 grafi della lista di training, sempre gli stessi. Rivalutiamo inoltre tutti i 486 grafi ai pesi del checkpoint scelto e ai pesi dell'ultima epoca.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrrr@{}}
+\toprule
+& & \multicolumn{4}{c}{Epoca} & \multicolumn{3}{c}{Training a pesi fissi} & \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-9}
+$i$ & $j$ & Fine & Scelta & Primo & $>50\%$ & Acc.\ scelta & Nulli & Acc.\ fine & Batch\\
+\midrule
+\righe{incrocio-stati}
+\bottomrule
+\end{tabular*}
+\caption{Pesi $i$ e ordine $j$. «Primo» e «$>50\%$» indicano la prima epoca con almeno un grafo e con oltre metà dei grafi a $h=0$. «Nulli» conta i grafi con $h=0$ alla fine, su 486. Alla scelta sono sempre zero. Le accuracy sono percentuali. «Batch» conta i batch interamente nulli sull'intero training.}\label{tab:stati}
+\end{table}
+
+In 13\,996 dei 92\,352 batch (15,16\%) tutti i grafi hanno $h=0$. Sono esattamente i batch in cui il gradiente complessivo delle convoluzioni e di \texttt{fc1} è nullo. Si annulla anche il gradiente di $W_2$ come previsto da \eqref{eq:grad}. Il bias finale può ancora ricevere segnale. La tabella distingue l'accuracy dei pesi congelati da quella accumulata mentre il modello cambia, usata per il picco nella Tabella~\ref{tab:incrocio}.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrr@{}}
+\toprule
+Epoca & Train (\%) & Attive & Nulli (\%) & Mediana $\|g\|$ & Max $\|g\|$ & Max $\|\Delta\theta\|$\\
+\midrule
+\righe{incrocio-crollo}
+\bottomrule
+\end{tabular*}
+\caption{Cella $(13,13)$. «Attive» è il numero medio di componenti positive per grafo. Per i 16 batch dell'epoca misuriamo le norme euclidee del gradiente prima di Adam e dell'aggiornamento dei parametri. I due massimi possono cadere in batch diversi.}\label{tab:crollo13}
+\end{table}
+
+All'epoca 647 il massimo del gradiente cade al sesto batch. Fra le epoche 647 e 649 la mediana scende da 378,91 a 7,00 mentre la quota di vettori nulli sale dallo 0 al 90,74\%. Il massimo assoluto della norma del gradiente cade però nella prima epoca di ciascuna delle nove celle. La sola ampiezza del massimo non discrimina un cedimento precoce da uno tardivo.
+
+Abbiamo ripetuto il primo passo di ogni cella su una copia del modello, ritrovando loss e norme registrate. A pesi 13, il coseno fra i gradienti dei primi batch degli ordini 11 e 12 vale 0,962. Per gli aggiornamenti di Adam vale 0,721. Il calcolo usa il prodotto scalare diviso per le due norme, concatenando tutti i parametri. La differenza iniziale di direzione non identifica da sola la causa del crollo.

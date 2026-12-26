@@ -2,14 +2,17 @@
 
 [Leggi il PDF](report.pdf) · [Sorgente principale](main.tex) · [Bibliografia](riferimenti.bib)
 
-La versione del 26 dicembre 2026 comprende quattordici pagine di testo, sette appendici
+La versione del 26 dicembre 2026 comprende sedici pagine di testo, nove appendici
 e la bibliografia. L'analisi di GraphSAGE distingue la replica moderna, la
 ricostruzione degli operatori PyG 1.4.2 e gli esperimenti esplorativi senza
 test. La [sezione 5.4](sezioni/repliche.tex) e l'[appendice F](appendici/repliche.tex)
 confrontano tre selezioni di GraphSAGE +FA, a base e seed finali fissi.
 La [sezione 5.5](sezioni/seed.tex) spiega quali estrazioni controlla il seed.
-L'[appendice G](appendici/seed.tex) distingue il controllo di due epoche
-dall'esperimento proposto per separare inizializzazione e ordine dei batch.
+La [sezione 5.6](sezioni/incrocio.tex) riporta i nove incroci tra pesi e
+ordini del training e la [sezione 6.3](sezioni/tempi.tex) segue la dinamica
+dei gradienti e delle attivazioni. Le appendici [G](appendici/seed.tex),
+[H](appendici/stati.tex) e [I](appendici/pareggi.tex) documentano il
+calcolo delle quote, i pesi salvati e il pareggio nella validation.
 La sezione [GIN](sezioni/gin.tex) riporta entrambe le campagne GIN con
 operatori storici, il confronto con la Tabella 2 e la verifica della dipendenza
 dagli archi originali. L'[appendice E](appendici/gin.tex) riporta i risultati
@@ -57,6 +60,7 @@ make -C report
 | Campagne e selezione | `results/graphsage/` e `results/graphsage-pyg142/`, registri `experiments.csv`, log `metrics.csv` e riepiloghi moderni per variante e riepilogo storico `table2-graphsage.json` |
 | Repliche di GraphSAGE +FA | `results/graphsage-fa-replicas/`, cartelle dei seed 12 e 13, `winners.json`, `folds.csv` e `comparison.json`. Le statistiche derivate sono in `results/analisi-repliche-graphsage/` |
 | Inizializzazione e ordine dei batch | [Controllo sul 55](verifica_seed.py), [sampler](../dataset.py), [PyTorch 2.8](https://docs.pytorch.org/docs/2.8/notes/randomness.html) e [Dodge et al.](https://arxiv.org/abs/2002.06305) |
+| Incrocio sul fold 9 | `results/graphsage-fa-seed-study/`, [controlli sui file e sui pesi](verifica_incrocio.py) e `results/analisi-incrocio-graphsage/` |
 | GIN | `results/gin-pyg142/`, manifest, registro, riepilogo `table2-gin.json`, checkpoint `best.pt` e log per epoca |
 | GIN base, controllo sul pooling | `results/gin-base-sum-pyg142/`, `study.json`, registro dei nove riaddestramenti e riepilogo `gin-base-sum.json` |
 | Diagnosi del fold 3 | `results/gradients/seed-*/`, in particolare `epochs.csv`, `diagnostic.json`, `probe.csv` e `final_probe.csv` |
@@ -78,6 +82,8 @@ Con la venv Python 3.12 attiva e le dipendenze del progetto installate, dalla ra
 python -m pip install matplotlib==3.10.6
 ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
   MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_repliche
+ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
+  MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_incrocio
 MPLBACKEND=Agg python report/estrai.py
 make -C report
 ```
@@ -86,7 +92,7 @@ make -C report
 con divisore 10, confronta i risultati con i JSON e verifica le inizializzazioni
 e l'ordine dei batch nelle epoche condivise. Per le curve degli interventi usa
 una media mobile retrospettiva di 10 epoche. Le tabelle usano le serie originali.
-Il programma sostituisce le sei figure e le undici tabelle derivate dai log.
+Il programma sostituisce le sette figure e le sedici tabelle derivate dai log.
 
 Il controllo sui quattro riaddestramenti deboli riguarda questa specifica
 campagna. Se una nuova esecuzione seleziona candidati diversi o produce altre
@@ -174,8 +180,41 @@ Altre librerie numeriche o CPU possono produrre differenze. La tabella in
 appendice G usa `train_loss` per `epoch=2`, con `init` sulle righe e `order`
 sulle colonne. Lo [studio completo](../seed_study.py) usa le stesse funzioni
 per preparare e leggere i batch, con i [comandi della campagna](../README.md#campagna-completa-per-separare-i-due-fattori).
-Il PDF riporta il controllo breve. I risultati fino all'arresto devono
-ancora essere raccolti.
+
+## Verificare le nove traiettorie del fold 9
+
+Servono la directory completa `results/graphsage-fa-seed-study/`, i tre
+run originali di selezione del 55 nel fold 9 (in `results/graphsage-pyg142/`
+e `results/graphsage-fa-replicas/seed-12/` e `seed-13/`), i dati e gli split.
+Il comando si esegue dalla radice con la venv attiva.
+
+```bash
+ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
+  MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_incrocio
+```
+
+[verifica_incrocio.py](verifica_incrocio.py) rigenera i controlli, confronta
+gli hash, ricostruisce le statistiche dai 92.352 batch e ricalcola i
+riepiloghi in una directory temporanea. Rivaluta su training e validation
+i nove checkpoint scelti e i nove stati finali. Ripete un passo di Adam
+per cella su una copia per confrontare la direzione degli aggiornamenti.
+La verifica richiede l'identità numerica con i valori archiviati. Su hardware
+diverso si possono avere scarti anche con le stesse versioni delle librerie.
+Gli archivi ricevuti da logos restano invariati. Il test è escluso.
+
+I CSV prodotti in `results/analisi-incrocio-graphsage/` sono
+
+| File | Contenuto |
+| --- | --- |
+| `celle.csv` | Esiti, tempi di comparsa di vettori nulli e misure a pesi fissi |
+| `epoche.csv` | 5.772 epoche con componenti attive per grafo, gradienti, aggiornamenti e sonda fissa |
+| `quote.csv` | Quote descrittive della somma dei quadrati per i due esiti |
+| `primo-passo.csv` | Coseni fra gradienti e fra aggiornamenti di Adam a parità di pesi iniziali |
+| `ordini-validation.csv` | Verifica del pareggio con i due checkpoint delle epoche 460 e 591 |
+
+Per rigenerare solo la figura e le cinque tabelle dell'incrocio usa
+`MPLBACKEND=Agg python -c "from report.estrai import crossed_seeds; crossed_seeds()"`,
+poi `make -C report`.
 
 ## Verificare i checkpoint GIN
 

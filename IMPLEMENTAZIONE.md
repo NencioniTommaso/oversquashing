@@ -503,18 +503,13 @@ si può invece passare un `torch.Generator` dedicato alla chiamata
 `torch.randperm` del sampler. Ripartire da quel seed senza consumare le
 estrazioni del modello cambierebbe la sequenza storica.
 
-**Campagna implementata, in attesa dei risultati completi.** [seed_study.py](seed_study.py)
-permette di ripetere tutte e nove le celle fino all'arresto
-con la stessa validation comune, senza test. Confrontare il massimo di
-accuracy di training sulle prime 500 epoche a durata comune, la validation
-al checkpoint e le curve di gradienti e attivazioni. Esaminare le medie per
-riga e colonna e gli scarti dall'additività. Il fold 9 è stato individuato
-a posteriori. Una verifica su altri fold e nuovi seed fissati prima di
-osservarli serve per valutare la generalità del risultato. Per testare
-invece la robustezza della selezione, si può mediare la validation di ogni
-candidato su più seed, usando la stessa procedura per base e +FA.
+**Campagna completa.** [seed_study.py](seed_study.py) ha eseguito le nove
+celle fino all'arresto con validation comune e senza test. Abbiamo confrontato
+il picco di training nelle prime 500 epoche, la validation al checkpoint e
+le curve di gradienti e attivazioni. Il [controllo locale](report/verifica_incrocio.py)
+ricostruisce le statistiche e rivaluta i pesi salvati.
 
-Riferimenti nel [report, §5.5 e appendice G](report/report.pdf), nella
+Riferimenti nel [report, sezioni 5.5–5.6 e 6.3, appendici G–I](report/report.pdf), nella
 [documentazione di PyTorch 2.8](https://docs.pytorch.org/docs/2.8/notes/randomness.html),
 nel [codice del DataLoader](https://github.com/pytorch/pytorch/blob/v2.8.0/torch/utils/data/dataloader.py#L697-L703)
 e in [Dodge et al.](https://arxiv.org/abs/2002.06305) per il disegno sperimentale.
@@ -546,3 +541,160 @@ concluse dieci epoche ripartiamo dalla riga di indice 10 dei tensori,
 cioè l'undicesima epoca. Un riavvio dai soli pesi cambierebbe la storia
 dell'ottimizzatore e l'early stopping. Vedi i [test sintetici](tests/test_seed_study.py)
 e i [comandi](README.md#campagna-completa-per-separare-i-due-fattori).
+
+### Risultati verificati dei nove training sul fold 9
+
+**Cosa posso dire sulle 22 risposte in più?** La tabella riporta i conteggi
+corretti sui medesimi 54 grafi al checkpoint scelto in ciascuna cella.
+
+| Pesi iniziali | Ordine 11 | Ordine 12 | Ordine 13 |
+| --- | ---: | ---: | ---: |
+| 11 | 17 | 27 | 20 |
+| 12 | 18 | 17 | 17 |
+| 13 | 36 | 16 | 39 |
+
+Se confronto solo gli angoli 11 e 13, passando da (11,11) a (13,13),
+posso seguire due percorsi. Cambiando prima i pesi ottengo 17 → 36 → 39.
+Cambiando prima l'ordine ottengo 17 → 20 → 39. In questo confronto,
+19 risposte in più sono associate all'inizializzazione e tre all'ordine.
+Sono differenze nette di conteggio. Le risposte corrette delle diverse
+celle possono riguardare grafi diversi.
+
+**Perché serve anche il 12?** Passare dall'ordine 11 al 12 con i pesi 11
+migliora il risultato di 10 grafi. Con i pesi 13 si perdono invece 20 grafi.
+La differenza fra gli effetti vale 30/54, cioè 55,56 punti. Si può avere un
+effetto medio piccolo dell'ordine perché si compensano variazioni di segno
+opposto. Nelle nove celle le quote di dispersione del picco di training
+nelle prime 500 epoche sono 45,90% per i pesi, 6,94% per l'ordine e 47,16%
+per l'interazione e il residuo. In validation sono 42,09%, 7,07% e 50,84%.
+Con un'esecuzione per cella questi termini descrivono i casi osservati.
+Il terzo termine include anche eventuali errori non separabili.
+
+**Il gradiente si annulla prima del fallimento?** Con i pesi 13 le
+permutazioni 11, 12 e 13 portano a superare per la prima volta il 50% di
+grafi con vettore nullo alle epoche 477, 29 e 649. Già all'epoca 20 le
+componenti attive su 64 sono in media 16,36, 8,14 e 19,24 rispettivamente.
+Con l'ordine 12 i vettori interamente nulli compaiono solo all'epoca 26.
+Con l'ordine 13 il training passa dal 100% all'epoca 643 al 42,18% alla
+647, quando ancora nessun vettore è interamente nullo. La mediana delle
+norme dei gradienti passa da 1,42 a 378,91 e torna a 7,00 alla 649. In
+quest'ultima epoca il 90,74% dei grafi ha il vettore nullo.
+
+Sui 92.352 batch, i 13.996 interamente nulli coincidono con quelli a
+gradiente nullo per convoluzioni e primo strato lineare. Può ancora
+ricevere segnale il bias di uscita. Ai nove checkpoint scelti nessuno
+dei 486 grafi di training presenta il vettore nullo. Agli ultimi pesi ne
+troviamo fra 458 e 486. Il collasso può ostacolare il recupero. Non basta
+per spiegare la bassa qualità dei checkpoint salvati prima del collasso.
+
+**Perché 960 epoche anziché 1.000?** I file confermano che l'ordine di
+validation cambia il confronto fra due epoche con 39 risposte corrette.
+Alle epoche 460 e 591 l'ordine storico 13 divide le risposte corrette
+fra i due batch in 22+17 e 21+18. L'ordine comune 11 le divide in 23+16 e
+24+15. A epoca fissata le 54 predizioni restano identiche, ma la percentuale
+per batch in float32 porta a scegliere la 591 con il vecchio ordine e la
+460 con quello comune. In quest'ultimo caso la pazienza si esaurisce a
+460 + 500 = 960. Sulle tre diagonali coincidono tutti i 4.056 valori di
+loss e accuracy di training delle 2.028 epoche comuni. Usare il numero di
+risposte corrette per decidere i pareggi sarebbe un controllo distinto.
+
+**Limite del risultato.** Il candidato 55 e il fold 9 sono stati scelti
+dopo aver esaminato la selezione. Tutte le celle usano +FA. Per capire
+se l'instabilità dipenda dalla connettività completa servirebbero confronti
+a parità di pesi, ordini e iperparametri anche con la base e su fold
+prefissati. Nessun grafo di test è stato valutato in questo esperimento.
+
+## 11. Adam storico e moderno
+
+**Domanda.** A parità di pesi iniziali, ordine e grafi, quanto cambiano
+l'apprendimento e la validation se si cambia il calcolo del primo
+momento di [Adam](https://arxiv.org/abs/1412.6980)? L'effetto osservato
+con +FA si vede anche con la connettività di base?
+
+### Che cosa cambia nel codice
+
+[Adam in PyTorch 1.4.0](https://github.com/pytorch/pytorch/blob/v1.4.0/torch/optim/adam.py#L79-L98)
+esegue `mul_` e poi `add_`. Nel percorso a singolo tensore di
+[PyTorch 2.8.0](https://github.com/pytorch/pytorch/blob/v2.8.0/torch/optim/adam.py#L418-L535)
+si usa `lerp_`. In aritmetica esatta le due espressioni coincidono.
+
+$$
+m_t=\beta_1m_{t-1}+(1-\beta_1)g_t
+    =m_{t-1}+(1-\beta_1)(g_t-m_{t-1}).
+$$
+
+In float32 il prodotto intermedio nel primo caso viene arrotondato
+prima della somma. Un controllo ripetibile su CPU consiste nell'eseguire
+`python -m unittest discover -s tests -p test_adam_study.py`. Il test
+a gradienti fissati controlla i due momenti e i pesi dopo ciascuno di 50
+passi. I due metodi ricevono qui gli stessi gradienti. Nella campagna
+ciascun modello calcola i propri, così una piccola differenza di pesi
+può influenzare il gradiente successivo.
+
+In [adam_study.py](adam_study.py), `HistoricalAdam` implementa il caso
+denso con weight decay nullo. Il controllo moderno usa `torch.optim.Adam`
+con `foreach=False` e `fused=False`. Entrambi usano PyTorch 2.8,
+$\eta=10^{-3}$, $\beta_1=0{,}9$, $\beta_2=0{,}999$ ed
+$\epsilon=10^{-8}$. Restano comuni il secondo momento, le correzioni
+per il bias e la posizione di $\epsilon$.
+
+$$
+v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2,\qquad
+\theta_t=\theta_{t-1}-
+\frac{\eta}{1-\beta_1^t}\frac{m_t}{\sqrt{v_t}/\sqrt{1-\beta_2^t}+\epsilon}.
+$$
+
+I momenti sono tensori separati con la stessa forma, tipo e device del
+parametro. L'aggiornamento avviene senza costruire un grafo di autograd.
+La prova isola l'ordine delle operazioni nel primo momento. Una replica
+dell'intero ambiente storico richiederebbe anche le vecchie librerie e
+i rispettivi kernel.
+
+### Quali osservazioni sono appaiate
+
+Il candidato 55 e il fold 9 sono gli stessi della sezione 10. Usiamo
+GraphSAGE `pyg142` con tre strati, larghezza 64, somma, batch da 32,
+tre inizializzazioni e tre ordini di training, validation in ordine 11.
+Entrambe le varianti ricevono gli stessi controlli. La validation sceglie
+l'ultimo massimo, con patience 500 e limite di 1.000 epoche. Un modello
+può fermarsi mentre il secondo continua. Escludiamo il test.
+
+I nove vecchi +FA moderni hanno solo i pesi migliori e finali. Le norme
+degli aggiornamenti da sole perdono la direzione. Per misurare la
+separazione dei pesi rieseguiamo quei nove training, oltre ai 27 nuovi.
+Dopo ogni passo comune registriamo
+
+$$
+D_t=\frac{\lVert\theta_t^{\mathrm{storico}}-\theta_t^{\mathrm{moderno}}\rVert_2}
+{\lVert\theta_t^{\mathrm{moderno}}\rVert_2}.
+$$
+
+L'hook dopo `step` concatena i parametri staccati da autograd in un
+vettore di lunghezza pari al loro numero totale di elementi. La
+concatenazione alloca memoria propria. Con il solo `detach()` un
+aggiornamento in-place potrebbe cambiare anche i valori già osservati.
+Conserviamo al massimo un'epoca di copie per modello. Calcoliamo la
+differenza in float32 come nella sonda iniziale e le norme in float64.
+Se i due vettori fossero $(3,3)$ e $(3,4)$ avremmo $D_t=1/5$.
+La serie si ferma all'ultimo passo eseguito da entrambi.
+
+### Lettura dei risultati
+
+La misura primaria è il picco di accuracy di training nelle prime 500
+epoche comuni. Seguiamo anche validation al checkpoint, prima epoca
+con almeno metà delle risposte corrette (vuota se mai raggiunta),
+media delle ultime 50 epoche disponibili, gradienti e aggiornamenti.
+La quota di vettori $h=0$ dopo la ReLU è misurata sui batch durante il
+training e sui primi 32 grafi di training a pesi fissi a fine epoca.
+Queste ultime due misure differiscono per campione e momento di osservazione.
+Il picco sull'intero training e la media finale risentono di durate diverse.
+
+Per ogni variante sottraiamo il valore moderno da quello storico entro
+ciascuna delle nove celle. L'interazione è la differenza tra la media
+di questi scarti per +FA e la corrispondente media per la base. Un valore
+positivo indica un cambiamento più favorevole a +FA in media. Vanno letti
+anche i singoli segni in `paired.csv`. Le celle condividono pesi o ordini
+e usano un unico fold scelto dopo la diagnosi. Anche uno scarto grande
+in questo studio resterebbe un risultato sul candidato 55. Per spiegare
+l'intero divario della Tabella 2 servirebbero altri fold e una nuova
+selezione degli iperparametri.

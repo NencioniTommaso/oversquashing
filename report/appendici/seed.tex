@@ -24,9 +24,10 @@ Stato iniziale & Ordine 11 & Ordine 12 & Ordine 13\\
 
 Passando dall'ordine 11 al 13 la loss scende di 27,09 con i pesi 11 e sale di 18,22 con i pesi 12. Le differenze sono calcolate prima dell'arrotondamento. Questo cambio di segno mostra un'interazione iniziale. Sulla diagonale, rileggendo per controllo la validation nell'ordine storico, ritroviamo esattamente loss e accuracy dei due insiemi nei log delle prime due epoche.
 
-\paragraph{Esperimento proposto.}
-Estendere tutte le nove celle al protocollo di selezione, senza test. Per confrontare durate uguali proponiamo come esito $Y_{ij}$ la massima accuracy di training nelle prime 500 epoche, raggiunte da tutti prima dell'arresto. Misurare anche validation al checkpoint, gradienti e quota di vettori $h=0$. Le medie di riga e colonna descrivono i due effetti medi. Lo scarto dall'additività è
+\paragraph{Scomposizione delle nove esecuzioni complete.}
+Sia $Y_{ij}$ uno dei due esiti della Tabella~\ref{tab:incrocio}. Indichiamo con $\bar Y$ la media generale, con $A_i=\bar Y_{i\cdot}-\bar Y$ lo scarto della media di riga e con $B_j=\bar Y_{\cdot j}-\bar Y$ quello della media di colonna. Il residuo è $I_{ij}=Y_{ij}-\bar Y-A_i-B_j$. Nel disegno bilanciato vale
 \[
- I_{ij}=Y_{ij}-\bar Y_{i\cdot}-\bar Y_{\cdot j}+\bar Y_{\cdot\cdot}.
+ \sum_{i,j}(Y_{ij}-\bar Y)^2
+ =3\sum_i A_i^2 + 3\sum_j B_j^2 + \sum_{i,j}I_{ij}^2.
 \]
-Una sola osservazione per cella descrive questi casi. Per stimare la stabilità del risultato servono altri seed e fold fissati in anticipo. Le due epoche osservate non stabiliscono quale fattore spieghi i fallimenti a fine training.
+Ogni livello compare tre volte. Dividiamo i tre termini di destra per il totale a sinistra e li esprimiamo in percentuale. La Tabella~\ref{tab:quote} riporta questa scomposizione descrittiva. Con un solo valore per combinazione non restano gradi di libertà per stimare l'errore nel modello con interazione.

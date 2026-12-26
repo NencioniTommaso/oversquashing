@@ -1,0 +1,14 @@
+\subsection{Quando si annullano le attivazioni a parità di pesi iniziali?}\label{sec:tempi}
+Sul fold 9 osserviamo le tre traiettorie con pesi 13. Il primo aggiornamento di Adam ha norma simile nei tre casi, fra 0,135 e 0,137. La direzione dipende però dal batch. Già alla ventesima epoca il numero medio di componenti positive di $h$ per grafo è 8,14 con l'ordine 12, contro 16,36 e 19,24 con gli ordini 11 e 13. In quel momento nessun grafo ha ancora $h=0$ in queste tre esecuzioni.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.98\linewidth]{incrocio}
+\caption{Pesi 13 del candidato 55 sul fold 9. A e C mostrano le prime 40 epoche. Contiamo le componenti positive sulle 64 disponibili e riportiamo la mediana delle norme dei gradienti dei 16 batch, in scala logaritmica. B e D seguono ogni training fino all'arresto. Solo B usa la media mobile sulle ultime dieci epoche disponibili.}\label{fig:incrocio}
+\end{figure}
+
+\tema{Ordine 12.} Alla seconda epoca questa traiettoria ha la loss più bassa delle nove (50,83), ma il suo picco di training è il più basso. Fra le epoche 26 e 29 i grafi con $h=0$ passano da 1 a 260 su 486. La mediana delle norme dei gradienti scende da 561,18 a 76,07. A fine epoca 29 anche la sonda fissa conta 27 vettori nulli su 32. Il checkpoint risale all'epoca 20.
+
+\tema{Ordini 11 e 13.} La quota di vettori nulli supera il 50\% alle epoche 477 e 649. Con l'ordine 13 il training raggiunge il 100\% all'epoca 529. All'epoca 647 è già sceso al 42,18\%, mentre i primi vettori interamente nulli compaiono solo nell'epoca successiva (Appendice~\ref{app:stati}).
+
+\tema{Controllo sui pesi salvati.} Valutando i 486 grafi di training a pesi fissi, in tutti e nove i checkpoint scelti sulla validation contiamo zero grafi con $h=0$. Agli ultimi pesi ne contiamo da 458 a 486. L'azzeramento diffuso spiega come il modello possa perdere segnale e faticare a recuperare. Da solo non spiega la bassa accuracy dei checkpoint già selezionati.

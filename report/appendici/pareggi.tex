@@ -1,0 +1,26 @@
+\section{Perché la cella \texorpdfstring{$(13,13)$}{(13,13)} si ferma 40 epoche prima}\label{app:pareggi}
+Nella selezione storica del 55 con seed 13 il training raggiunge il limite di 1\,000 epoche. Nell'incrocio con gli stessi pesi e lo stesso ordine di training termina a 960. Sulle tre celle diagonali abbiamo confrontato con i log originali loss e accuracy di training di tutte le epoche comuni, $537+531+960=2\,028$. I 4\,056 valori coincidono esattamente.
+
+\paragraph{Un pareggio che cambia verso.}
+Il codice calcola la percentuale di grafi corretti su ciascun batch in precisione singola e poi pesa le percentuali per il numero di grafi. Per i due batch di validation, con $c_1$ e $c_2$ predizioni corrette, otteniamo in percentuale
+\[
+ \widehat a=\frac{32\,\mathrm{fl}_{32}(100c_1/32)+22\,\mathrm{fl}_{32}(100c_2/22)}{54}.
+\]
+Il quoziente con denominatore 22 può richiedere un arrotondamento. Recuperiamo il checkpoint dell'epoca 460 dall'incrocio e quello della 591 dalla selezione storica. Per ciascuno ripetiamo la validation nei due ordini e riallineiamo le predizioni per identificativo del grafo.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Epoca & Ordine validation & $c_1$ su 32 & $c_2$ su 22 & $\widehat a$ (\%)\\
+\midrule
+\righe{incrocio-pareggi}
+\bottomrule
+\end{tabular}
+\caption{Tutte e quattro le valutazioni danno 39 risposte corrette su 54. A parità di epoca, le 54 classi predette coincidono fra gli ordini. Mostriamo otto cifre decimali per rendere visibile l'inversione.}\label{tab:pareggi}
+\end{table}
+
+Con l'ordine storico 13 prevale l'epoca 591. L'ordine comune 11 favorisce la 460. In quest'ultimo caso l'epoca 591 non rinnova la pazienza e il training termina a $460+500=960$. Confrontare direttamente i conteggi interi darebbe un pareggio e la regola dell'ultima epoca favorirebbe la 591 fra le due. È una possibile modifica al protocollo. Nel confronto abbiamo conservato il calcolo del fork \cite{fork}.
+
+\paragraph{Verifiche di riproducibilità.}
+Nove processi CPU da un thread hanno eseguito 5\,772 epoche. Il training più lungo ha richiesto circa 608 secondi. Abbiamo rigenerato i tre stati iniziali e tutte le permutazioni, verificato le impronte dei file e ricostruito le statistiche per epoca dalle tracce dei batch. La rivalutazione dei 18 stati salvati riproduce esattamente loss e accuracy di validation nell'ordine assegnato. Il comando \texttt{python -m report.verifica\_incrocio} usa le opzioni CPU dell'Appendice~\ref{app:repro}. Il test rimane escluso.
