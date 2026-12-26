@@ -142,19 +142,27 @@ stessi candidati per confrontare i worker. Ogni modello ha la sua classifica.
 
 ```bash
 for model in graphsage gin; do
+  OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   python -u benchmark_parallel.py --dataset NCI1 --model "$model" --operators pyg142 \
-    --variant both --workers 12 16 24 --threads 1 --candidates 48 --epochs 3 \
-    --output-dir "results/nci1-benchmark/$model" || break
+    --variant both --workers 12 16 24 --threads 1 --candidates 48 --epochs 3 --repeats 3 \
+    --output-dir "benchmarks/nci1/$model" || break
 done
 ```
+
+I tre giri ruotano l'ordine dei worker. La classifica confronta le mediane
+dei tempi di base e +FA sommati per prova. Il benchmark conserva i log,
+le metriche e i checkpoint. Il coordinatore rigenera il solo `experiments.csv`
+locale una volta a fine prova, fuori dal tempo misurato, anche in caso di
+Ctrl+C. Così i worker evitano di attendere il lock del registro e il tempo
+misurato è indipendente dalle scansioni dell'archivio. Le campagne normali
+continuano ad aggiornare i registri per ogni training.
 
 Ogni prova crea una cartella con timestamp. Leggi `ranking.json` per tempi
 e picco RAM per processo. Per riprendere ripeti il comando del singolo
 modello con le stesse opzioni e `--resume percorso/della/prova`. Il
 benchmark scarta le misure incomplete e confronta metriche e checkpoint
-a tolleranza zero. Per ripetere il confronto ruotando l'ordine aggiungi
-`--repeats 3` fin dal primo avvio. Il numero di worker più veloce può
-cambiare da un modello all'altro.
+a tolleranza zero. Dopo il cambio di gestione del registro occorre una
+nuova prova per evitare di mescolare misure ottenute con costi diversi.
 
 ### Campagna, stato, ripresa e risultati
 
@@ -970,9 +978,9 @@ RSS è quello del singolo processo più esigente e non influenza la classifica.
 Il numero consigliato riguarda la selezione. Nei tre riaddestramenti finali
 di un fold possono lavorare al massimo tre processi.
 
-La directory `benchmarks/<timestamp>/` è separata da `results/` per evitare
-di ricostruire il registro globale di tutte le campagne a ogni training.
-Restano attivi i log, i checkpoint e il registro locale di ciascuna prova.
+La directory `benchmarks/<timestamp>/` è separata da `results/` per tenere
+i training brevi fuori dalle scansioni delle campagne. Il benchmark scrive
+log e checkpoint per ogni run e ricostruisce il registro locale a fine prova.
 
 - `plan.json` registra le opzioni, gli ID dei candidati e le impronte del codice e del protocollo.
 - `timings.json` conserva ogni prova verificata. `seconds` include caricamento, avvio,
@@ -996,7 +1004,7 @@ Per la prova breve originale, con GIN base, operatori moderni e i primi
 python benchmark_parallel.py --workers 1 4 6 8 12 --threads 1
 ```
 
-Senza `--output-dir` il percorso rimane `results/parallel-benchmark/<timestamp>/`.
+Senza `--output-dir` il percorso è `benchmarks/parallel/<timestamp>/`.
 Prima dell'aggiunta del riscaldamento, sul PC locale i 24 training hanno
 richiesto 19,53 s in sequenza e 9,49 s con sei processi da un thread. I tempi
 di campagne lunghe possono differire per composizione della griglia, durata
@@ -1067,7 +1075,10 @@ sorgenti devono corrispondere. Per le campagne moderne ENZYMES le
 di riprendere le revisioni sequenziale e parallela precedenti a parità di
 ambiente, griglia, dati, device e thread. Per ENZYMES è inoltre ammessa
 la [transizione verificata verso il codice con NCI1](configs/enzymes_extension.json)
-con gli stessi operatori. Per NCI1 è richiesta l'identità dei sorgenti.
+con gli stessi operatori. Per entrambi i dataset la
+[coppia di impronte del cambio di registro](configs/registry_compatibility.json)
+consente di riprendere le campagne avviate con la revisione precedente.
+È l'unica eccezione all'identità dei sorgenti per NCI1.
 Il manifest originario resta
 intatto e i nuovi run salvano gli hash aggiornati in `execution_sources`.
 Per una configurazione diversa usa una nuova directory. Conserva la versione

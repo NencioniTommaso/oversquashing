@@ -148,8 +148,8 @@ def update_registries(root):
 
 
 @contextmanager
-def experiment(config, name, variant):
-    """Apri il registro prima di caricare i dati, poi registra l'esito anche su Ctrl+C."""
+def experiment(config, name, variant, *, defer_registry=False):
+    """Salva sempre il singolo run. Con defer_registry il chiamante ricrea l'indice CSV."""
     root = Path(config["output_dir"])
     start = datetime.now().astimezone()
     tag = start.strftime("%Y%m%d-%H%M%S-%f")
@@ -179,7 +179,8 @@ def experiment(config, name, variant):
         logger.info("RUNNING | %s | operatori %s", run_dir, summary["operators"])
         try:
             write_json(run_dir / "summary.json", summary)
-            update_registries(root)
+            if not defer_registry:
+                update_registries(root)
             yield run_dir, summary
             summary["status"] = "COMPLETED"
         except KeyboardInterrupt:
@@ -198,7 +199,8 @@ def experiment(config, name, variant):
             write_json(run_dir / "summary.json", summary)
             logger.info("%s | %.3f s | picco RAM processo %.1f MiB",
                         summary["status"], summary["total_seconds"], summary["process_peak_ram_mib"])
-            update_registries(root)
+            if not defer_registry:
+                update_registries(root)
 
 
 if __name__ == "__main__":

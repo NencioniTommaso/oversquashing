@@ -67,13 +67,14 @@ def report(spec, scope, done, selection_only, workers=1):
     return remaining
 
 
-def execute(root, manifest, graphs, split, group, candidate, seed, *, workers=1, stopping=None):
+def execute(root, manifest, graphs, split, group, candidate, seed, *,
+            workers=1, stopping=None, defer_registry=False):
     model, variant, _ = group
     config = run_config(manifest, root, group, candidate, seed)
     config["workers"] = workers
     if "execution_sources" in manifest:
         config["execution_sources"] = manifest["execution_sources"]
-    with experiment(config, model, variant) as (folder, summary):
+    with experiment(config, model, variant, defer_registry=defer_registry) as (folder, summary):
         device = prepare_run(config, model, variant, folder, summary)
         run(config, graphs, split, model, variant, device, folder, summary, stopping=stopping)
         summary["artifacts"] = artifact_hashes(folder)

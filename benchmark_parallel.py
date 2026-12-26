@@ -9,6 +9,7 @@ import random
 from collections import defaultdict
 from contextlib import redirect_stdout
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from statistics import median
 from time import perf_counter, sleep
@@ -18,7 +19,7 @@ import torch
 from campaign import execute
 from campaign_store import completed_runs, fingerprint, new_manifest, read_manifest
 from dataset import load_dataset, load_splits
-from experiment_log import write_json
+from experiment_log import rebuild_registry, write_json
 from parallel_runs import parallel_stage, worker_pool
 from protocol import DATASETS, MODELS, OPERATORS, VARIANTS, default_operators, digest
 
@@ -36,7 +37,7 @@ def parse_args(argv=None):
     parser.add_argument("--repeats", type=int, default=1, help="Giri con ordine dei worker ruotato.")
     parser.add_argument("--candidates", type=int,
                         help="Campione bilanciato. Multiplo di 8 per GIN, 12 per GraphSAGE.")
-    parser.add_argument("--output-dir", type=Path, default=Path("results/parallel-benchmark"),
+    parser.add_argument("--output-dir", type=Path, default=Path("benchmarks/parallel"),
                         help="Cartella madre delle prove, ciascuna con timestamp.")
     parser.add_argument("--resume", type=Path, help="Directory con plan.json da riprendere a parità di opzioni.")
     args = parser.parse_args(argv)
@@ -116,7 +117,10 @@ def measure(root, manifest, candidates, variants, workers):
     seed = manifest["protocol"]["selection_seed"]
     jobs = [(candidate, seed) for candidate in candidates]
     times = {}
-    with worker_pool(workers, root, manifest, graphs, splits, quiet_execute) as pool:
+    # Anche i processi avviati con spawn ricevono la stessa opzione del caso seriale.
+    # Ciascuno scrive i propri file senza contendersi il lock di experiments.csv.
+    run_one = partial(quiet_execute, defer_registry=True)
+    with worker_pool(workers, root, manifest, graphs, splits, run_one) as pool:
         if pool is None:
             warm_up()
         else:
@@ -131,7 +135,7 @@ def measure(root, manifest, candidates, variants, workers):
             begin = perf_counter()
             if pool is None:
                 for candidate, seed in jobs:
-                    quiet_execute(root, manifest, graphs, splits[0], group, candidate, seed)
+                    run_one(root, manifest, graphs, splits[0], group, candidate, seed)
             else:
                 for _ in parallel_stage(pool, workers, group, jobs):
                     pass
@@ -215,7 +219,13 @@ def run_trials(root, manifest, candidates, variants, trials):
                 raise ValueError("Ordine delle prove incoerente nel riepilogo.")
         else:
             folder = root / f"{index}-workers-{workers}-{datetime.now():%H%M%S-%f}"
-            elapsed, times = measure(folder, manifest, candidates, variants, workers)
+            # A pool chiuso e cronometri fermi basta una scansione della sola
+            # prova. I riepiloghi restano consultabili anche dopo un Ctrl+C.
+            try:
+                elapsed, times = measure(folder, manifest, candidates, variants, workers)
+            finally:
+                if folder.is_dir():
+                    rebuild_registry(folder)
         current, peak = results(folder, manifest, candidates, variants, workers)
         if reference is None:
             reference = current
@@ -246,7 +256,8 @@ def main(argv=None):
     plan = dict(dataset=args.dataset, model=args.model, operators=args.operators, threads=args.threads, epochs=args.epochs,
                 variants=variants, workers=args.workers, repeats=args.repeats,
                 candidates=[c["candidate"] for c in candidates], fold=0, seed=spec["selection_seed"],
-                campaign_id=manifest["campaign_id"], benchmark_sha256=digest(Path(__file__)))
+                registry="local_after_trial", campaign_id=manifest["campaign_id"],
+                benchmark_sha256=digest(Path(__file__)))
     root = args.resume or args.output_dir / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     if args.resume:
         if json.loads((root / "plan.json").read_text()) != plan:

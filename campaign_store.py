@@ -68,9 +68,18 @@ def compatible_sources(saved, current):
         return False
     if saved["sources"] == current["sources"]:
         return True
+    pair = [fingerprint(m["sources"]) for m in (saved, current)]
+    # Il rinvio del CSV riguarda il solo benchmark. Per le campagne la
+    # revisione verificata conserva il comportamento e le compatibilità
+    # precedenti. L'eccezione richiede le impronte di tutti i sorgenti.
+    config = Path(__file__).parent / "configs/registry_compatibility.json"
+    previous, deferred = json.loads(config.read_text())
+    if pair[1] == deferred:
+        if pair[0] == previous:
+            return True
+        pair[1] = previous
     if dataset != "ENZYMES":
         return False
-    pair = [fingerprint(m["sources"]) for m in (saved, current)]
     if compatible_enzymes_file("campaign", *pair):
         return True
     if operators != "modern":

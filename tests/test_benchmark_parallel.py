@@ -1,5 +1,6 @@
 """Confronto fra worker e ripresa del benchmark su grafi sintetici."""
 
+import csv
 import io
 import json
 import tempfile
@@ -31,6 +32,7 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_schedule_and_invalid_options(self):
         args = bench.parse_args(["--workers", "12", "16", "24", "--repeats", "3"])
+        self.assertEqual(args.output_dir, Path("benchmarks/parallel"))
         order = [w for _, w in bench.schedule(args.workers, args.repeats)]
         self.assertEqual(order, [12, 16, 24, 16, 24, 12, 24, 12, 16])
         for options in (["--workers", "0"], ["--repeats", "0"], ["--candidates", "27"],
@@ -46,6 +48,24 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual((fast["workers"], fast["median_seconds"]), (24, 9))
         self.assertEqual(slow["median_seconds"], 10)
         self.assertEqual(slow["variant_medians"], {"base": 2, "fa": 2})
+
+    def test_interrupted_trial_indexes_partial_logs_without_saving_times(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def interrupted(folder, *args):
+                run = folder / "fold-0/seed-11/attempt"
+                run.mkdir(parents=True)
+                (run / "summary.json").write_text('{"status": "INTERRUPTED"}')
+                raise KeyboardInterrupt
+
+            with patch.object(bench, "measure", interrupted), self.assertRaises(KeyboardInterrupt):
+                bench.run_trials(root, {}, [], ["base"], [(1, 2)])
+            index, = root.glob("*/experiments.csv")
+            with index.open() as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual(row["status"], "INTERRUPTED")
+            self.assertFalse((root / "timings.json").exists())
 
     def test_both_variants_parallel_interruption_and_resume(self):
         self.addCleanup(torch.set_num_threads, torch.get_num_threads())
@@ -63,8 +83,13 @@ class BenchmarkTests(unittest.TestCase):
         self.enterContext(patch("campaign_store.protocol", return_value=spec))
         self.enterContext(patch("benchmark_parallel.load_dataset", return_value=[graph] * 6))
         self.enterContext(patch("benchmark_parallel.load_splits", return_value=[([0, 1, 2], [3, 4], [5])]))
+        # Anche scegliendo results/ per errore, nessun worker deve acquisire
+        # il lock globale né leggere le campagne precedenti.
+        output = Path("results/benchmarks")
         args = ["--workers", "1", "2", "--operators", "pyg142", "--variant", "both",
-                "--candidates", "8", "--epochs", "1", "--output-dir", "benchmarks"]
+                "--candidates", "8", "--epochs", "1", "--output-dir", str(output)]
+        self.enterContext(patch("experiment_log.update_registries", side_effect=AssertionError))
+        indexed = self.enterContext(patch.object(bench, "rebuild_registry", wraps=bench.rebuild_registry))
         measure = bench.measure
 
         def stop_before_second(*params):
@@ -74,7 +99,8 @@ class BenchmarkTests(unittest.TestCase):
 
         with patch.object(bench, "measure", stop_before_second), self.assertRaises(KeyboardInterrupt):
             bench.main(args)
-        root, = Path("benchmarks").iterdir()
+        root, = output.iterdir()
+        self.assertEqual(indexed.call_count, 1)
         self.assertEqual(len(json.loads((root / "timings.json").read_text())), 1)
         self.assertFalse((root / "ranking.json").exists())
         resume = [*args, "--resume", str(root)]
@@ -86,13 +112,23 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(set(trials[1]["variant_seconds"]), {"base", "fa"})
         self.assertEqual(len(list((root / trials[1]["folder"] / "ready").iterdir())), 2)
         self.assertEqual(len(list(root.rglob("best.pt"))), 32)
+        self.assertEqual(len(list(root.rglob("experiment.log"))), 32)
         self.assertFalse(Path("results/experiments.csv").exists())
+        self.assertFalse(Path("results/.experiments.lock").exists())
+        self.assertEqual([call.args[0] for call in indexed.call_args_list],
+                         [root / trial["folder"] for trial in trials])
+        for trial in trials:
+            with (root / trial["folder"] / "experiments.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 16)
+            self.assertTrue(all(row["status"] == "COMPLETED" for row in rows))
         for path in root.rglob("summary.json"):
             row = json.loads(path.read_text())
             self.assertEqual((row["stage"], row["operators"]), ("selection", "pyg142"))
             self.assertNotIn("test_acc", row)
         with patch.object(bench, "measure", side_effect=AssertionError):
             bench.main(resume)
+        self.assertEqual(indexed.call_count, 2)
         with self.assertRaisesRegex(ValueError, "Piano diverso"):
             bench.main([*resume, "--epochs", "2"])
         next(root.rglob("metrics.csv")).write_text("corrotto")
