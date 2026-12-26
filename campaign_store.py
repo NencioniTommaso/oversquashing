@@ -69,15 +69,15 @@ def compatible_sources(saved, current):
     if saved["sources"] == current["sources"]:
         return True
     pair = [fingerprint(m["sources"]) for m in (saved, current)]
-    # Il rinvio del CSV riguarda il solo benchmark. Per le campagne la
-    # revisione verificata conserva il comportamento e le compatibilità
-    # precedenti. L'eccezione richiede le impronte di tutti i sorgenti.
+    # Revisioni verificate in ordine cronologico: registro per run, rinvio
+    # nel benchmark, aggiornamento periodico in campagna. Si può solo avanzare.
     config = Path(__file__).parent / "configs/registry_compatibility.json"
-    previous, deferred = json.loads(config.read_text())
-    if pair[1] == deferred:
-        if pair[0] == previous:
+    revisions = json.loads(config.read_text())
+    if pair[1] in revisions:
+        if pair[0] in revisions[:revisions.index(pair[1])]:
             return True
-        pair[1] = previous
+        # La prima revisione è quella già verificata sugli archivi ENZYMES.
+        pair[1] = revisions[0]
     if dataset != "ENZYMES":
         return False
     if compatible_enzymes_file("campaign", *pair):

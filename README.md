@@ -154,8 +154,8 @@ dei tempi di base e +FA sommati per prova. Il benchmark conserva i log,
 le metriche e i checkpoint. Il coordinatore rigenera il solo `experiments.csv`
 locale una volta a fine prova, fuori dal tempo misurato, anche in caso di
 Ctrl+C. Così i worker evitano di attendere il lock del registro e il tempo
-misurato è indipendente dalle scansioni dell'archivio. Le campagne normali
-continuano ad aggiornare i registri per ogni training.
+misurato è indipendente dalle scansioni dell'archivio. Nelle campagne il
+coordinatore aggiorna periodicamente il registro locale e quello globale.
 
 Ogni prova crea una cartella con timestamp. Leggi `ranking.json` per tempi
 e picco RAM per processo. Per riprendere ripeti il comando del singolo
@@ -166,14 +166,15 @@ nuova prova per evitare di mescolare misure ottenute con costi diversi.
 
 ### Campagna, stato, ripresa e risultati
 
-Dopo la stima del budget, scegli il modello e il numero di processi.
-L'esempio usa 12 come valore illustrativo. Sostituisci `graphsage` con
-`gin` per l'altra campagna. Le varianti base e +FA sono entrambe incluse.
+L'esempio usa i 24 processi scelti per logos. Su altre macchine scegli il
+numero di processi con il benchmark. Sostituisci `graphsage` con `gin` per
+l'altra campagna. Le varianti base e +FA sono entrambe incluse.
 
 ```bash
 model=graphsage
-workers=12
+workers=24
 out="results/nci1/${model}-pyg142"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python -u campaign.py --dataset NCI1 --model "$model" --operators pyg142 \
   --device cpu --workers "$workers" --threads 1 --output-dir "$out"
 ```
@@ -893,8 +894,9 @@ usa la media dei run conclusi divisa per il parallelismo richiesto, limitato ai
 lavori residui. Può essere ottimistica vicino alle barriere fra fasi.
 
 La CLI identifica modello, variante, fold, candidato, seed e PID. Ogni tentativo
-ha una directory separata e un proprio log. I registri CSV condivisi vengono
-aggiornati sotto lock. Con Ctrl+C il coordinatore smette di distribuire lavori.
+ha una directory separata e un proprio log. Il coordinatore aggiorna i
+[registri CSV](#registro-degli-esperimenti) sotto lock circa ogni 60 secondi
+e una volta alla chiusura. Con Ctrl+C smette di distribuire lavori.
 I processi in training si fermano tra epoche, lasciando intatti i salvataggi.
 Attendi la chiusura prima di riprendere. Se un run fallisce, l'eccezione
 raggiunge il coordinatore e vengono fermati anche i lavori ancora in corso.
@@ -1075,9 +1077,9 @@ sorgenti devono corrispondere. Per le campagne moderne ENZYMES le
 di riprendere le revisioni sequenziale e parallela precedenti a parità di
 ambiente, griglia, dati, device e thread. Per ENZYMES è inoltre ammessa
 la [transizione verificata verso il codice con NCI1](configs/enzymes_extension.json)
-con gli stessi operatori. Per entrambi i dataset la
-[coppia di impronte del cambio di registro](configs/registry_compatibility.json)
-consente di riprendere le campagne avviate con la revisione precedente.
+con gli stessi operatori. Per entrambi i dataset le
+[impronte dei cambi di registro](configs/registry_compatibility.json)
+consentono di riprendere le campagne delle revisioni elencate, solo in avanti.
 È l'unica eccezione all'identità dei sorgenti per NCI1.
 Il manifest originario resta
 intatto e i nuovi run salvano gli hash aggiornati in `execution_sources`.
@@ -1164,11 +1166,22 @@ learning rate, salvataggi, eventuale early stopping ed esito. Il file
 modello e forme dei tensori del primo batch di training e validation di ogni
 epoca. Per seguirlo da un altro terminale usa `tail -f <cartella_del_run>/experiment.log`.
 
-All'avvio e alla chiusura di ogni run il programma aggiorna **`experiments.csv`**
-nella cartella scelta con `--output-dir` (di default `results/pilot`). Ogni riga
-identifica un run tramite il percorso relativo `run_dir`. Due ripetizioni con
-lo stesso seed restano distinte. Per i run sotto `results/` il programma aggiorna
-anche **`results/experiments.csv`** con tutte le campagne e i vecchi pilot.
+Ogni run scrive subito il proprio `summary.json` all'avvio e alla chiusura.
+Il registro **`experiments.csv`** nella cartella scelta con `--output-dir`
+identifica ogni tentativo tramite il percorso relativo `run_dir`. Per campagne
+e pilot sotto `results/` esiste anche il registro **`results/experiments.csv`**.
+
+- `train.py` aggiorna i registri all'avvio e alla chiusura di ogni run.
+- `campaign.py` li aggiorna da un thread del coordinatore circa ogni 60 secondi,
+  anche con un solo worker o se nessun training si è ancora concluso. Al termine,
+  dopo Ctrl+C o in caso di errore, attende i worker ed esegue un ultimo aggiornamento.
+  Il primo CSV può quindi comparire dopo circa un minuto. I log, le metriche e i
+  checkpoint dei singoli run seguono la consueta frequenza di scrittura.
+  `--status` e `--resume` verificano i riepiloghi e gli artefatti anche se il
+  CSV manca o è in ritardo.
+- `benchmark_parallel.py` scrive solo il registro locale a fine prova, fuori
+  dall'intervallo cronometrato.
+
 Per rigenerare l'indice dopo aver spostato o importato risultati e leggerlo, esegui
 
 ```bash

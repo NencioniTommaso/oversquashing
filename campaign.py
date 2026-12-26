@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import os
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 
 import torch
@@ -11,7 +12,7 @@ import torch
 from campaign_store import (artifact_hashes, completed_runs, new_manifest, read_manifest,
                             resume_manifest, selected_candidate)
 from dataset import load_dataset, load_splits
-from experiment_log import experiment, write_json
+from experiment_log import campaign_registries, experiment, write_json
 from parallel_runs import parallel_stage, worker_pool
 from protocol import DATASETS, MODELS, OPERATORS, VARIANTS, default_operators, groups, protocol, run_config
 from train import prepare_run, resolve_device, run
@@ -95,11 +96,14 @@ def launch(args, manifest, scope, done):
         raise ValueError("Numero di fold diverso dal protocollo.")
     workers = min(workers, remaining, args.max_runs or remaining)
     print(f"Processi disponibili {workers} | thread per processo {manifest['threads']}", flush=True)
-    with worker_pool(workers, root, manifest, graphs, splits, execute) as pool:
-        run_stages(args, manifest, scope, done, graphs, splits, pool, workers)
+    # Sia in serie sia con spawn i run salvano subito i propri file. I CSV
+    # condivisi sono responsabilità del solo coordinatore.
+    run_one = partial(execute, defer_registry=True)
+    with worker_pool(workers, root, manifest, graphs, splits, run_one) as pool:
+        run_stages(args, manifest, scope, done, graphs, splits, pool, workers, run_one)
 
 
-def run_stages(args, manifest, scope, done, graphs, splits, pool, workers):
+def run_stages(args, manifest, scope, done, graphs, splits, pool, workers, run_one):
     """Solo il coordinatore sceglie i candidati, il vincitore e i seed finali."""
     root, spec = args.output_dir, manifest["protocol"]
     launched = 0
@@ -131,7 +135,7 @@ def run_stages(args, manifest, scope, done, graphs, splits, pool, workers):
                 jobs = jobs[:args.max_runs - launched]
             launched += len(jobs)
             if pool is None:
-                results = (((c["candidate"], s), execute(root, manifest, graphs, splits[fold], group, c, s))
+                results = (((c["candidate"], s), run_one(root, manifest, graphs, splits[fold], group, c, s))
                            for c, s in jobs)
             else:
                 results = parallel_stage(pool, workers, group, jobs)
@@ -183,7 +187,11 @@ def main():
             if args.resume or any(p != Path(lock.name) for p in root.iterdir()):
                 raise SystemExit("Manca campaign.json. Per una nuova campagna usa una directory vuota.")
             write_json(path, manifest)
-        launch(args, manifest, scope, completed_runs(root, manifest))
+        done = completed_runs(root, manifest)
+        # L'ultimo aggiornamento deve precedere il rilascio del lock di campagna
+        # e seguire l'uscita di tutti i processi, anche in caso di interruzione.
+        with campaign_registries(root):
+            launch(args, manifest, scope, done)
 
 
 if __name__ == "__main__":

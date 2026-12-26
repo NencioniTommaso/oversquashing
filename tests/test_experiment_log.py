@@ -5,15 +5,17 @@ import io
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 import torch
 from torch_geometric.data import Data
 
-from experiment_log import environment, experiment, logger, rebuild_registry, write_json
+from experiment_log import (campaign_registries, environment, experiment, logger,
+                            rebuild_registry, update_registries, write_json)
 from train import main
 
 
@@ -31,6 +33,39 @@ class ExperimentLogTests(unittest.TestCase):
     def rows(self):
         with (self.root / "experiments.csv").open(newline="", encoding="utf-8") as file:
             return list(csv.DictReader(file))
+
+    def test_campaign_refreshes_while_busy_then_joins_before_final_index(self):
+        running = threading.Event()
+        calls = []
+
+        def refresh(root):
+            calls.append(threading.current_thread())
+            if len(calls) == 1:
+                raise OSError("errore temporaneo")
+            update_registries(root)
+            if any(row["status"] == "RUNNING" for row in self.rows()):
+                running.set()
+
+        errors = io.StringIO()
+        with patch("experiment_log.update_registries", refresh), redirect_stderr(errors):
+            with campaign_registries(self.root, interval=.01):
+                with experiment(self.config, "gin", "base", defer_registry=True) as (folder, _):
+                    self.assertTrue(running.wait(timeout=5))
+                    self.assertEqual(self.rows()[0]["status"], "RUNNING")
+                    self.assertTrue((folder / "experiment.log").is_file())
+        self.assertIn("errore temporaneo", errors.getvalue())
+        self.assertTrue(all(thread is calls[0] for thread in calls[:-1]))
+        self.assertFalse(calls[0].is_alive())
+        self.assertIs(calls[-1], threading.current_thread())
+        self.assertEqual(self.rows()[0]["status"], "COMPLETED")
+
+    def test_registry_error_does_not_mask_training_error(self):
+        errors = io.StringIO()
+        with patch("experiment_log.update_registries", side_effect=OSError("indice occupato")), \
+                redirect_stderr(errors), self.assertRaisesRegex(ValueError, "training fallito"):
+            with campaign_registries(self.root):
+                raise ValueError("training fallito")
+        self.assertIn("indice occupato", errors.getvalue())
 
     def test_running_then_completed_and_isolated_handlers(self):
         previous = list(logger.handlers)

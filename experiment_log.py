@@ -10,6 +10,7 @@ import platform
 import resource
 import subprocess
 import sys
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -145,6 +146,36 @@ def update_registries(root):
     results = Path("results").resolve()
     if results in root.resolve().parents:
         rebuild_registry(results)
+
+
+@contextmanager
+def campaign_registries(root, interval=60):
+    """Un solo thread nel coordinatore aggiorna i CSV anche durante training lunghi."""
+    stop = threading.Event()
+
+    def refresh():
+        try:
+            update_registries(root)
+        except OSError as exc:
+            # Il CSV è rigenerabile dai summary.json. Un errore dell'indice
+            # non deve interrompere il training o nascondere un errore del run.
+            print(f"Impossibile aggiornare i registri di {root} | {exc}", file=sys.stderr, flush=True)
+
+    def periodic_refresh():
+        # wait consente di interrompere l'attesa appena si chiude la campagna.
+        while not stop.wait(interval):
+            refresh()
+
+    thread = threading.Thread(target=periodic_refresh, name="campaign-registries")
+    thread.start()
+    try:
+        yield
+    finally:
+        # Il pool si è già chiuso. Attendiamo un'eventuale scansione in corso
+        # prima di pubblicare anche gli ultimi esiti, inclusi errori e Ctrl+C.
+        stop.set()
+        thread.join()
+        refresh()
 
 
 @contextmanager

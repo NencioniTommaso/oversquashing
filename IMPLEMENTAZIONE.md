@@ -712,3 +712,35 @@ Il benchmark usa le stesse funzioni della campagna e separa le directory
 per tentativo. Il manifest delle prove brevi include anche il modello,
 così l'esecuzione di un benchmark non può essere ripresa per errore come
 campagna ufficiale. Vedi i [comandi](README.md#esperimenti-su-nci1).
+
+## 13. Registri delle campagne · 26 dicembre 2026
+
+Ogni worker pubblica il proprio `summary.json` tramite sostituzione atomica.
+Un lettore vede la versione precedente o quella nuova, entrambe complete.
+I due `experiments.csv` sono indici rigenerabili. Ricostruirli all'inizio e
+alla fine di tutti i 4.120 training di NCI1 richiederebbe 8.240 scansioni
+del registro globale e altrettante delle rispettive directory locali.
+Il lock serializza le scritture dello stesso CSV e può ritardare il ritorno
+del worker alla coda.
+
+`campaign.py` passa `defer_registry=True` sia ai processi sia all'esecuzione
+seriale. `campaign_registries` in `experiment_log.py` usa un thread del
+coordinatore, così i registri si aggiornano anche quando tutti i training
+durano più di un minuto. L'attesa su `Event` termina dopo 60 secondi oppure
+appena il coordinatore segnala la chiusura. Una scansione segue la precedente
+senza sovrapporsi. Un controllo eseguito solo alla fine dei training lascerebbe
+invisibili nel CSV i primi run lunghi fino al primo completamento.
+
+Alla chiusura il coordinatore attende il pool, ferma il thread e lo attende
+con `join`, poi ricostruisce i CSV sotto il lock della campagna. Questo ordine
+include gli ultimi esiti anche dopo Ctrl+C o un errore gestito. Un arresto
+forzato può impedire il passaggio finale. `--status` e `--resume` verificano
+direttamente i file dei singoli run. Un errore di I/O del solo indice è
+segnalato su stderr. Per rigenerarlo si usa `python experiment_log.py <cartella>`.
+
+La [lista delle revisioni verificate](configs/registry_compatibility.json)
+ordina le impronte complete dei sorgenti e permette la ripresa in avanti.
+Per entrambi i dataset abbiamo verificato la ripresa da `df123fa` e
+`d1e6392` con operatori moderni e storici. Restano i controlli su ambiente,
+device, thread, operatori, dati e protocollo. Le [prove su NCI1](NCI1.md)
+comprendono il confronto dei checkpoint e un'interruzione reale.

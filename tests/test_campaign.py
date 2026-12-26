@@ -16,6 +16,7 @@ import torch
 from torch_geometric.data import Data
 
 import campaign
+import experiment_log
 import summarize
 from campaign_store import completed_runs, read_manifest, resume_manifest
 from dataset import BenchmarkSampler
@@ -31,7 +32,8 @@ class ProtocolTests(unittest.TestCase):
         scope = list(groups(spec))
         done = {}
 
-        def fake_run(root, manifest, graphs, split, group, candidate, seed):
+        def fake_run(root, manifest, graphs, split, group, candidate, seed, *, defer_registry):
+            self.assertTrue(defer_registry)
             final = seed in spec["final_seeds"]
             row = dict(stage="assessment" if final else "selection", candidate=candidate["candidate"],
                        val_acc=.5, best_epoch=1, train_acc=.7)
@@ -184,12 +186,41 @@ class CampaignTests(unittest.TestCase):
         args = ["--model", "graphsage", "--variant", "base", "--max-runs", "1"]
         with patch("campaign.run", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.launch(*args)
+        for index in (self.root / "experiments.csv", Path("results/experiments.csv")):
+            with index.open() as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual(row["status"], "INTERRUPTED")
         self.launch("--resume", *args)
         original = next(self.root.rglob("best.pt")).parent
         self.assertEqual(len(list(self.root.rglob("summary.json"))), 2)
         shutil.copytree(original, original.with_name("duplicate"))
         with self.assertRaisesRegex(ValueError, "duplicato"):
             completed_runs(self.root, read_manifest(self.root))
+
+    def test_only_coordinator_indexes_short_campaign_and_status_ignores_csv(self):
+        args = ["--model", "gin", "--variant", "base", "--selection-only", "--workers", "2"]
+        refresh = experiment_log.update_registries
+
+        def first_refresh(root):
+            # Se un processo figlio ha ricostruito il CSV esiste già il lock.
+            self.assertFalse((root / ".experiments.lock").exists())
+            self.assertFalse(Path("results/.experiments.lock").exists())
+            self.assertEqual(len(list(root.rglob("summary.json"))), 2)
+            refresh(root)
+
+        with patch("experiment_log.update_registries", side_effect=first_refresh) as indexed:
+            self.launch(*args)
+            indexed.assert_called_once_with(self.root)
+        local = self.root / "experiments.csv"
+        local.write_text("obsoleto")
+        with patch("experiment_log.update_registries", side_effect=AssertionError):
+            self.launch(*args, "--status")
+        self.assertIn("completati 2 | mancanti 0", self.output.getvalue().splitlines()[-1])
+        self.assertEqual(local.read_text(), "obsoleto")
+        with patch("campaign.execute", side_effect=AssertionError):
+            self.launch(*args, "--resume")
+        with local.open() as stream:
+            self.assertEqual([r["status"] for r in csv.DictReader(stream)], ["COMPLETED"] * 2)
 
     def test_parallel_resume_matches_sequential(self):
         serial = Path("results/serial")
@@ -278,6 +309,10 @@ class CampaignTests(unittest.TestCase):
         rows = [json.loads(p.read_text()) for p in self.root.rglob("summary.json")]
         self.assertIn("FAILED", [r["status"] for r in rows])
         self.assertNotIn("RUNNING", [r["status"] for r in rows])
+        for index in (self.root / "experiments.csv", Path("results/experiments.csv")):
+            with index.open() as stream:
+                self.assertCountEqual([r["status"] for r in csv.DictReader(stream)],
+                                      [r["status"] for r in rows])
         self.assertFalse((self.root / "winners").exists())
         self.assertTrue(all(r["stage"] == "selection" for r in rows))
 

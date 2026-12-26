@@ -126,10 +126,29 @@ batch finale e pesiamo l'accuracy per il numero effettivo di grafi. Usare
   con seed 11, coincidono logit, loss, gradienti, pesi e momenti dopo un passo
   per 200 configurazioni × 2 varianti × 2 semantiche. Verificati anche i
   registri delle campagne originali, le scelte di GraphSAGE e GIN e i controlli
-  degli studi sui seed e su Adam. Le impronte di compatibilità riguardano
+  degli studi sui seed e su Adam. Le impronte di questa estensione riguardano
   solo ENZYMES. Riprese di studi diagnostici specifici con vincoli di
   identità integrale possono richiedere la revisione originale.
 - 77 test superati con entrambi i dataset disponibili. I risultati locali
   delle prove restano fuori da Git. Nessuna campagna completa NCI1 avviata.
   I [comandi per ripetere le prove e pianificare la campagna](README.md#esperimenti-su-nci1)
   distinguono pilot, benchmark e training ufficiali.
+
+### Verifica dell'aggiornamento periodico dei registri
+
+Su NCI1 reale, fold 0, CPU, due processi e un thread per processo, abbiamo
+confrontato la revisione `d1e6392` con il nuovo coordinatore. Per limitare
+la prova abbiamo usato in memoria due candidati per modello e una sola
+epoca, mantenendo gli ID della griglia. Nelle otto selezioni GraphSAGE e
+GIN, base e +FA, coincidono le metriche esclusi i tempi e il contenuto dei
+checkpoint a tolleranza zero. Il registro globale contiene tutti i 16
+tentativi. Nessuna valutazione sul test.
+
+In una seconda prova locale di GraphSAGE base, con la griglia completa e
+`--fold 0 --selection-only --workers 2 --max-runs 2`, i registri locale
+e globale indicavano entrambi i run in corso a 61,5 s dall'avvio della CLI.
+Dopo Ctrl+C indicavano due interruzioni a 62,6 s. Sono rimasti i due
+checkpoint e le 90 e 162 epoche nei rispettivi log. Il picco di RAM per
+processo è stato 366,8 MiB. `--status` ha contato correttamente zero
+selezioni concluse su 72. Queste prove verificano il salvataggio e la
+ripresa. Il vantaggio temporale nella campagna lunga su logos resta da misurare.
