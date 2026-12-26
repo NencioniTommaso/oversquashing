@@ -527,6 +527,49 @@ def crossed_seeds():
     finish(fig, "incrocio")
 
 
+def adam_comparison():
+    directory = RES / "analisi-adam" / "confronto"
+    training, pairs = read(directory / "training.csv"), read(directory / "coppie.csv")
+    assert len(training) == 36 and len(pairs) == 18
+
+    def indexed(rows, variant):
+        return {(r["init"], r["order"]): r for r in rows if r["variant"] == variant}
+
+    def signed(value):
+        return f"${int(value):+d}$" if int(value) else "0"
+
+    base, fa = (indexed(pairs, v) for v in ("base", "fa"))
+    modern, historical = (indexed([r for r in training if r["method"] == m], "fa")
+                          for m in ("modern", "historical"))
+    lines = []
+    for key in sorted(fa):
+        new, old = modern[key], historical[key]
+        delta = f"{float(fa[key]['delta_peak_pp']):+.2f}".replace(".", "{,}")
+        lines.append(row(*key, num(new["peak_common_pct"]), num(old["peak_common_pct"]),
+                         f"${delta}$", new["val_hits"], old["val_hits"],
+                         signed(fa[key]["delta_val_hits"]), signed(base[key]["delta_val_hits"])))
+    save("adam", lines)
+    # Pesi e ordine 13. Le percentuali sono quelle effettive di ciascuna epoca.
+    fig, grid = plt.subplots(1, 2, figsize=(6.3, 2.45), sharey=True)
+    for method, color, label, ls in (("modern", INK, "Moderno", "-"),
+                                      ("historical", RED, "Storico", "--")):
+        path = RES / "graphsage-adam" / "fa" / "init-13" / "order-13" / method
+        epochs = [r for r in read(path / "epochs.csv") if 600 <= int(r["epoch"]) <= 820]
+        x = [int(r["epoch"]) for r in epochs]
+        assert x == list(range(600, 821))
+        for ax, metric, scale in zip(grid, ("train_acc", "silent_pct"), (100, 1)):
+            ax.plot(x, [scale * float(r[metric]) for r in epochs],
+                    label=label, color=color, ls=ls, lw=1.15)
+    for ax, title in zip(grid, ("A    Accuracy di training (%)", "B    Grafi con vettore nullo (%)")):
+        style(ax)
+        ax.set_title(title, loc="left")
+        ax.set(xlim=(600, 820), xticks=[600, 650, 700, 750, 800], ylim=(-4, 104),
+               yticks=[0, 25, 50, 75, 100], xlabel="Epoca")
+    fig.legend(*grid[0].get_legend_handles_labels(), loc="lower center", ncol=2, frameon=False)
+    fig.subplots_adjust(left=.07, right=.985, bottom=.31, top=.88, wspace=.12)
+    finish(fig, "adam")
+
+
 if __name__ == "__main__":
     TAB.mkdir(exist_ok=True)
     FIG.mkdir(exist_ok=True)
@@ -534,6 +577,7 @@ if __name__ == "__main__":
                campaign("graphsage-pyg142","base"), campaign("graphsage-pyg142","fa"))
     replicas()
     crossed_seeds()
+    adam_comparison()
     gin_comparison()
     gradients()
     interventions()

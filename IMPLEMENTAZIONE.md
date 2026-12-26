@@ -698,3 +698,17 @@ e usano un unico fold scelto dopo la diagnosi. Anche uno scarto grande
 in questo studio resterebbe un risultato sul candidato 55. Per spiegare
 l'intero divario della Tabella 2 servirebbero altri fold e una nuova
 selezione degli iperparametri.
+
+## 12. Estensione della Tabella 2 a NCI1
+
+Il [piano NCI1](NCI1.md) documenta dati, test e misure dei pilot.
+La scelta del dataset avviene negli stessi comandi di ENZYMES mediante
+`--dataset NCI1`. I cambi alle dimensioni dipendono da `protocol.DATASETS`.
+La griglia è unica e l'ordine dei candidati resta invariato. Il file
+`configs/nci1.json` definisce le impronte dei dati, mentre i modelli
+ricevono dimensione di ingresso 37 e due classi.
+
+Il benchmark usa le stesse funzioni della campagna e separa le directory
+per tentativo. Il manifest delle prove brevi include anche il modello,
+così l'esecuzione di un benchmark non può essere ripresa per errore come
+campagna ufficiale. Vedi i [comandi](README.md#esperimenti-su-nci1).

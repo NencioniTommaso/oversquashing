@@ -1,0 +1,27 @@
+\subsection{Quanto cambia il risultato con il calcolo del primo momento di Adam?}\label{sec:adam}
+Riprendiamo il candidato 55 sul fold 9 e applichiamo i nove incroci della Sezione~\ref{sec:incrocio} sia alla base sia a \FA{}. Per ciascuna cella eseguiamo due training con identici pesi iniziali, batch e ordine di validation. Usiamo \storico{} su PyTorch 2.8 in entrambi i casi. Cambia il calcolo del primo momento di Adam \cite{adam}. Nella forma storica (S) moltiplichiamo e poi sommiamo come in PyTorch 1.4 \cite{adam14}. Nella forma moderna (M) usiamo l'interpolazione di Adam nativo \cite{adam28}. In aritmetica esatta
+\[
+  \underbrace{\beta_1m_{t-1}+(1-\beta_1)g_t}_{\mathrm{S}}
+  =\underbrace{m_{t-1}+(1-\beta_1)(g_t-m_{t-1})}_{\mathrm{M}}.
+\]
+In \texttt{float32} il prodotto intermedio di S subisce un arrotondamento. Da quando i parametri divergono, ciascuna rete calcola i gradienti sui propri pesi. Manteniamo il secondo momento, le correzioni di bias e $\epsilon$ del percorso moderno. Il confronto isola una differenza numerica fra le versioni.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrrrr@{}}
+\toprule
+& & \multicolumn{3}{c}{Picco \FA{} (\%)} & \multicolumn{3}{c}{Validation \FA{} (su 54)} & Base\\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(l){9-9}
+Pesi & Ordine & M & S & $\Delta$ punti & M & S & $\Delta$ grafi & $\Delta$ grafi\\
+\midrule
+\righe{adam}
+\bottomrule
+\end{tabular*}
+\caption{Differenze appaiate S meno M. Il picco copre le prime 500 epoche. La validation conta risposte corrette al checkpoint di ciascun training. La base raggiunge il 100\% di picco in tutte le 18 esecuzioni. Nessun test.}\label{tab:adam}
+\end{table}
+
+\tema{Entità e segno.} Per \FA{} il picco medio sale dal 52,24 al 56,63\%. Con entrambe le formule tre training su nove raggiungono il 50\%. Con i pesi 11 cambia quale dei tre ci riesce. La validation media sale dal 42,59 al 45,47\% per \FA{} e dal 59,26 al 60,70\% per la base. Il vantaggio differenziale di S vale $2{,}88-1{,}44=1{,}44$ punti. In valore assoluto lo scarto medio fra le due validation è di 9,47 punti per \FA{} e 3,50 per la base.
+
+\tema{Quanto pesa una cella?} Su \FA{} osserviamo cinque miglioramenti, tre peggioramenti e un pareggio. Le 16 risposte in più con pesi 11 e ordine 13 superano il saldo complessivo di 14. Togliendo a turno una cella, lo scarto medio di validation varia da $-0{,}46$ a $+5{,}32$ punti. Manteniamo tutte le celle nella stima. I nove incroci condividono grafi, pesi o ordini. Documentano sensibilità sul caso scelto, con forti variazioni in entrambe le direzioni (Appendice~\ref{app:adam}).
+
+\tema{Pari opportunità di selezione.} Come controllo a posteriori ricalcoliamo il massimo di validation limitandoci alle prime 500 epoche per tutti. Il saldo di S scende da 14 a 11 risposte per \FA{} e sale da 7 a 10 per la base. L'interazione si riduce da 1,44 a $100(11-10)/(9\cdot54)=0{,}21$ punti. Il risultato dipende quindi anche dalla finestra di scelta. I 54 grafi sono gli stessi in tutte le celle.

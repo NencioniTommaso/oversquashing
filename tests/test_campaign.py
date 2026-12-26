@@ -41,7 +41,7 @@ class ProtocolTests(unittest.TestCase):
             return row
 
         split = (range(486), range(486, 540), range(540, 600))
-        with tempfile.TemporaryDirectory() as folder, patch("campaign.load_enzymes", return_value=[]), \
+        with tempfile.TemporaryDirectory() as folder, patch("campaign.load_dataset", return_value=[]), \
                 patch("campaign.load_splits", return_value=[split] * 10), \
                 patch("campaign.execute", side_effect=fake_run) as execute, \
                 patch("campaign.report", return_value=1):
@@ -147,7 +147,7 @@ class CampaignTests(unittest.TestCase):
                      y=torch.tensor([1]))
         self.enterContext(patch("campaign.protocol", return_value=spec))
         self.enterContext(patch("campaign_store.protocol", return_value=spec))
-        self.enterContext(patch("campaign.load_enzymes", return_value=[graph] * 600))
+        self.enterContext(patch("campaign.load_dataset", return_value=[graph] * 600))
         split = (range(486), range(486, 540), range(540, 600))
         self.enterContext(patch("campaign.load_splits", return_value=[split]))
 

@@ -1,4 +1,4 @@
-"""Esegue uno o più esperimenti su un fold di ENZYMES."""
+"""Esegue uno o più esperimenti su un fold di ENZYMES o NCI1."""
 
 import argparse
 import hashlib
@@ -9,10 +9,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from dataset import load_enzymes, load_splits, make_loaders
+from dataset import load_dataset, load_splits, make_loaders
 from experiment_log import environment, experiment, logger, write_json
 from models import GIN, GraphSAGE
-from protocol import OPERATORS
+from protocol import DATASETS, OPERATORS, default_operators, protocol, verified_files
 from training import fit
 
 
@@ -29,7 +29,7 @@ def resolve_device(request):
 def read_config():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("configs/pilot.json"))
-    parser.add_argument("--dataset", choices=["ENZYMES"])
+    parser.add_argument("--dataset", choices=DATASETS)
     parser.add_argument("--model", choices=["gin", "graphsage"])
     parser.add_argument("--variant", choices=["base", "fa"])
     parser.add_argument("--operators", choices=OPERATORS)
@@ -49,11 +49,16 @@ def read_config():
     for key, value in vars(args).items():
         if value is not None and key not in ("config", "model", "variant"):
             config[key] = value
-    config.setdefault("operators", "modern")
+    if config["dataset"] not in DATASETS or not 0 <= config["fold"] < 10:
+        parser.error("Serve ENZYMES o NCI1 con fold da 0 a 9.")
+    config.setdefault("operators", default_operators(config["dataset"]))
     if config["operators"] not in OPERATORS:
         parser.error("Operatori sconosciuti nel file di configurazione.")
-    if config["operators"] == "pyg142" and config["output_dir"] == "results/pilot" and not args.output_dir:
-        config["output_dir"] = "results/pilot-pyg142"
+    if config["output_dir"] == "results/pilot" and not args.output_dir:
+        if config["dataset"] == "NCI1":
+            config["output_dir"] += "-nci1"
+        if config["operators"] == "pyg142":
+            config["output_dir"] += "-pyg142"
     if args.model:
         config["models"] = {args.model: config["models"][args.model]}
     if args.variant:
@@ -61,15 +66,13 @@ def read_config():
 
     if not isinstance(config["shuffle_eval"], bool):
         parser.error("shuffle_eval deve essere un booleano JSON.")
-    if config["dataset"] != "ENZYMES" or not 0 <= config["fold"] < 10:
-        parser.error("Serve ENZYMES con fold da 0 a 9.")
     for key in ("batch_size", "epochs", "patience", "threads"):
         if config[key] < 1:
             parser.error(f"{key} deve essere positivo.")
     return config
 
 
-def build_model(name, variant, params, device, *, operators="modern"):
+def build_model(name, variant, params, device, *, operators="modern", dataset="ENZYMES"):
     """Separa gli argomenti dell'architettura da quelli dell'ottimizzazione."""
     if name not in ("gin", "graphsage") or variant not in ("base", "fa"):
         raise ValueError("Modello o variante sconosciuti.")
@@ -80,7 +83,8 @@ def build_model(name, variant, params, device, *, operators="modern"):
         gamma = options.pop("gamma")
 
     architecture = GIN if name == "gin" else GraphSAGE
-    model = architecture(input_dim=21, output_dim=6, use_fa=variant == "fa",
+    info = DATASETS[dataset]
+    model = architecture(input_dim=info.features, output_dim=info.classes, use_fa=variant == "fa",
                          operators=operators, **options)
     model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=0)
@@ -104,7 +108,7 @@ def prepare_run(config, name, variant, run_dir, summary):
 
     # Manteniamo i campi dei pilot precedenti. "auto" è la richiesta, "cpu" o "cuda" l'esito.
     metadata.update(info, device=config["device"], resolved_device=str(device))
-    split_path = Path("data/splits/ENZYMES_splits.json")
+    split_path = Path("data/splits") / f"{config['dataset']}_splits.json"
     metadata["split_sha256"] = hashlib.sha256(split_path.read_bytes()).hexdigest()
     write_json(run_dir / "config.json", metadata)
     logger.debug("Configurazione %s", json.dumps(metadata, ensure_ascii=False))
@@ -121,7 +125,7 @@ def run(config, graphs, split, name, variant, device, run_dir, summary, *, stopp
         torch.cuda.reset_peak_memory_stats(device)
 
     params = config["models"][name]
-    model, optimizer, scheduler = build_model(name, variant, params, device,
+    model, optimizer, scheduler = build_model(name, variant, params, device, dataset=config["dataset"],
                                                operators=config.get("operators", "modern"))
     train_loader, val_loader, test_loader = make_loaders(
         graphs, split, config["batch_size"], shuffle_eval=config["shuffle_eval"],
@@ -163,8 +167,10 @@ def main():
             with experiment(config, name, variant) as (run_dir, summary):
                 device = prepare_run(config, name, variant, run_dir, summary)
                 if graphs is None:
-                    graphs = load_enzymes()
-                    split = load_splits(len(graphs))[config["fold"]]
+                    dataset = config["dataset"]
+                    verified_files(protocol(dataset))
+                    graphs = load_dataset(dataset, force_reload=True)
+                    split = load_splits(len(graphs), dataset=dataset)[config["fold"]]
                 run(config, graphs, split, name, variant, device, run_dir, summary)
 
 

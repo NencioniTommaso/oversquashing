@@ -61,7 +61,7 @@ class BenchmarkTests(unittest.TestCase):
         graph = Data(x=torch.ones(3, 21), edge_index=torch.tensor([[0, 1], [1, 0]]),
                      y=torch.tensor([1]))
         self.enterContext(patch("campaign_store.protocol", return_value=spec))
-        self.enterContext(patch("benchmark_parallel.load_enzymes", return_value=[graph] * 6))
+        self.enterContext(patch("benchmark_parallel.load_dataset", return_value=[graph] * 6))
         self.enterContext(patch("benchmark_parallel.load_splits", return_value=[([0, 1, 2], [3, 4], [5])]))
         args = ["--workers", "1", "2", "--operators", "pyg142", "--variant", "both",
                 "--candidates", "8", "--epochs", "1", "--output-dir", "benchmarks"]

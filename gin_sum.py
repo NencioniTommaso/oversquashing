@@ -11,7 +11,8 @@ from tempfile import TemporaryDirectory
 import torch
 
 from benchmark_parallel import quiet_execute
-from campaign_store import check_completed, completed_runs, fingerprint, new_manifest, read_manifest
+from campaign_store import (check_completed, compatible_enzymes_file, compatible_sources,
+                            completed_runs, fingerprint, new_manifest, read_manifest)
 from dataset import load_enzymes, load_splits
 from experiment_log import write_json
 from parallel_runs import _run_one, worker_pool
@@ -44,10 +45,12 @@ def select(spec, original):
     return restricted, plan, records, jobs
 
 
-def prepare(source, root):
+def prepare(source, root, *, status=False):
     saved = read_manifest(source)
     local = new_manifest(torch.device("cpu"), 1, "pyg142")
-    for key in ("operators", "protocol", "device", "threads", "sources", "data"):
+    if not compatible_sources(saved, local):
+        raise ValueError("Sorgenti della campagna di partenza incompatibili.")
+    for key in ("operators", "protocol", "device", "threads", "data"):
         if local[key] != saved[key]:
             raise ValueError(f"Campagna di partenza incompatibile per {key}")
     for key in ("torch", "pyg", "numpy"):
@@ -69,7 +72,16 @@ def prepare(source, root):
     local["campaign_id"] = fingerprint(local)
     file = root / "study.json"
     if file.exists():
-        if json.loads(file.read_text()) != local:
+        old = json.loads(file.read_text())
+        # Per il solo riepilogo di un archivio ENZYMES manteniamo l'ID
+        # originale dopo il confronto dei sorgenti e di tutti gli altri campi.
+        if status and old != local:
+            if (fingerprint({k: v for k, v in old.items() if k != "campaign_id"}) != old["campaign_id"]
+                    or not compatible_sources(old, local)
+                    or not compatible_enzymes_file("gin_sum.py", old["script"], local["script"])):
+                raise ValueError("Manifest o sorgenti dello studio incompatibili.")
+            local.update({k: old[k] for k in ("sources", "script", "campaign_id")})
+        if old != local:
             raise ValueError("Il controllo precedente non è compatibile con questa esecuzione.")
     else:
         if any(root.glob("**/summary.json")):
@@ -115,7 +127,7 @@ def train(root, manifest, jobs, workers):
 def run(args):
     root = args.output_dir
     torch.set_num_threads(1)
-    manifest, restricted, baseline, records, jobs = prepare(args.source, root)
+    manifest, restricted, baseline, records, jobs = prepare(args.source, root, status=args.status)
     done = collect(root, manifest, jobs)
     missing = [(g, c, s) for g, c, s in jobs if (g, c["candidate"], s) not in done]
     print(f"Training aggiuntivi completati {len(done)}/{len(jobs)}", flush=True)

@@ -25,7 +25,8 @@ CPU = torch.device("cpu")
 def verify_campaign():
     saved = campaign_store.read_manifest(ROOT)
     local = campaign_store.new_manifest(CPU, 1, "pyg142")
-    for key in ("sources", "protocol", "operators", "data", "threads", "device"):
+    assert campaign_store.compatible_sources(saved, local)
+    for key in ("protocol", "operators", "data", "threads", "device"):
         assert local[key] == saved[key], key
     spec = saved["protocol"]
     records = campaign_store.completed_runs(ROOT, saved)

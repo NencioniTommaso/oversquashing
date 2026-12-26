@@ -1,7 +1,7 @@
 \clearpage
 \section{Conclusioni e verifiche successive}
 \subsection{Due esiti diversi della riproduzione}
-Su ENZYMES la base moderna di GraphSAGE raggiunge la media pubblicata al decimo. Il vantaggio di \FA{} dipende dalla selezione. Con gli operatori storici solo una delle tre selezioni migliora sulla base fissa. Il seed con la validation più alta produce il test più basso. I dieci riaddestramenti distinti che restano sotto il 39\% sul training usano la somma. Il blocco della ReLU può ostacolare il recupero, ma in sette dei dieci checkpoint deboli nessun grafo di training ha $h=0$.
+La base moderna di GraphSAGE raggiunge la media pubblicata al decimo. Con \storico{} solo una delle tre selezioni di \FA{} migliora sulla base fissa. Il seed con la validation più alta produce il test più basso. Nei dieci riaddestramenti deboli ricorre la somma, ma in sette dei dieci checkpoint nessun grafo di training ha $h=0$. Per il 55 sul fold 9 la modifica del primo momento di Adam sposta la validation di \FA{} da $-9$ a $+16$ risposte su 54 secondo i seed. Resta da misurarne l'effetto sulla selezione e sul test nei dieci fold.
 
 Con GIN ritroviamo una prestazione di \FA{} vicina al valore pubblicato. Il confronto interno produce un piccolo vantaggio medio perché anche la base raggiunge un'accuracy elevata. Il guadagno medio vale $+1{,}33$, $+1{,}67$ e $+0{,}83$ punti rispettivamente per i seed 21, 22 e 23. Sottrarre il 59,6\% di Errica dal nostro 68,22\% mescolerebbe due esperimenti diversi.
 
@@ -34,4 +34,4 @@ Sui dieci fold il test sale dal 66,94\% al $67{,}56\pm5{,}39\%$. Delle 11 rispos
 
 Lo scarto dalla base di Errica sale da 7,34 a 7,96 punti. Nel nostro protocollo, includere il pooling medio nella griglia non spiega la base elevata. Il confronto principale tra GIN e \FA{} resta quello a griglia comune della Tabella~\ref{tab:gin}.
 
-\tema{Verifiche successive.} Per lo stesso controllo su GIN \FA{} mancano 21 riaddestramenti. Per GraphSAGE l'ordine dei batch ha effetti di segno opposto al variare dei pesi iniziali sul fold 9. Verificheremmo la stabilità del risultato su altri fold e seed prefissati. Per studiare la robustezza della scelta confronteremmo base e \FA{} con la stessa selezione per validation media su più seed. Per isolare il contributo degli archi servirebbe misurare il trasferimento di informazione a iperparametri fissi.
+\tema{Verifiche successive.} Per lo stesso controllo su GIN \FA{} mancano 21 riaddestramenti. Per GraphSAGE ripeteremmo il confronto di Adam su fold e seed prefissati. Confronteremmo poi base e \FA{} selezionando entrambe per validation media su più seed. Il contributo degli archi richiede una misura del trasferimento di informazione a iperparametri fissi.

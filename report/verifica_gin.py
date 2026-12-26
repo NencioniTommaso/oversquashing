@@ -51,7 +51,8 @@ def verify_campaign():
     manifest = campaign_store.read_manifest(ROOT)
     local = campaign_store.new_manifest(CPU, 1, "pyg142")
     # La patch di Python su logos differisce da quella locale.
-    for key in ("sources", "protocol", "operators", "data", "threads", "device"):
+    assert campaign_store.compatible_sources(manifest, local)
+    for key in ("protocol", "operators", "data", "threads", "device"):
         assert manifest[key] == local[key], key
     done = campaign_store.completed_runs(ROOT, manifest)
     spec = manifest["protocol"]

@@ -2,7 +2,7 @@
 
 [Leggi il PDF](report.pdf) · [Sorgente principale](main.tex) · [Bibliografia](riferimenti.bib)
 
-La versione del 26 dicembre 2026 comprende sedici pagine di testo, nove appendici
+La versione del 26 dicembre 2026 comprende diciassette pagine di testo, dieci appendici
 e la bibliografia. L'analisi di GraphSAGE distingue la replica moderna, la
 ricostruzione degli operatori PyG 1.4.2 e gli esperimenti esplorativi senza
 test. La [sezione 5.4](sezioni/repliche.tex) e l'[appendice F](appendici/repliche.tex)
@@ -13,6 +13,9 @@ ordini del training e la [sezione 6.3](sezioni/tempi.tex) segue la dinamica
 dei gradienti e delle attivazioni. Le appendici [G](appendici/seed.tex),
 [H](appendici/stati.tex) e [I](appendici/pareggi.tex) documentano il
 calcolo delle quote, i pesi salvati e il pareggio nella validation.
+La [sezione 7.4](sezioni/adam.tex) e l'[appendice J](appendici/adam.tex)
+confrontano i due aggiornamenti del primo momento di Adam e descrivono
+un caso in cui il modello recupera dopo un crollo di accuracy.
 La sezione [GIN](sezioni/gin.tex) riporta entrambe le campagne GIN con
 operatori storici, il confronto con la Tabella 2 e la verifica della dipendenza
 dagli archi originali. L'[appendice E](appendici/gin.tex) riporta i risultati
@@ -61,16 +64,17 @@ make -C report
 | Repliche di GraphSAGE +FA | `results/graphsage-fa-replicas/`, cartelle dei seed 12 e 13, `winners.json`, `folds.csv` e `comparison.json`. Le statistiche derivate sono in `results/analisi-repliche-graphsage/` |
 | Inizializzazione e ordine dei batch | [Controllo sul 55](verifica_seed.py), [sampler](../dataset.py), [PyTorch 2.8](https://docs.pytorch.org/docs/2.8/notes/randomness.html) e [Dodge et al.](https://arxiv.org/abs/2002.06305) |
 | Incrocio sul fold 9 | `results/graphsage-fa-seed-study/`, [controlli sui file e sui pesi](verifica_incrocio.py) e `results/analisi-incrocio-graphsage/` |
+| Adam sul fold 9 | `results/graphsage-adam/`, [studio appaiato](../adam_study.py), [verifica](verifica_adam.py) e `results/analisi-adam/confronto/` |
 | GIN | `results/gin-pyg142/`, manifest, registro, riepilogo `table2-gin.json`, checkpoint `best.pt` e log per epoca |
 | GIN base, controllo sul pooling | `results/gin-base-sum-pyg142/`, `study.json`, registro dei nove riaddestramenti e riepilogo `gin-base-sum.json` |
 | Diagnosi del fold 3 | `results/gradients/seed-*/`, in particolare `epochs.csv`, `diagnostic.json`, `probe.csv` e `final_probe.csv` |
 | Esperimenti appaiati | `results/ablation/`, `results/ablation-fold-7/`, `results/ablation-fold-9/`, con `study.json`, `run.json` ed `epochs.csv` |
 
 Le fonti di studio interne sono `APPUNTI.md`, `PIANO.md` e le note del progetto
-05–07 e 11–20. In particolare la nota 12 documenta il confronto tra le due
+05–07 e 11–21. In particolare la nota 12 documenta il confronto tra le due
 versioni di PyG, la 13 la diagnosi, le 14–15 le prove appaiate e la 16 la
 scomposizione del divario. La nota 17 documenta GIN e la 18 il confronto completo di GraphSAGE con gli operatori storici.
-La nota 19 riporta le due repliche e la 20 spiega il seed di selezione e il disegno fattoriale. Le note originali restano nella cartella di studio
+La nota 19 riporta le due repliche, la 20 spiega il seed di selezione e il disegno fattoriale e la 21 confronta le implementazioni di Adam. Le note originali restano nella cartella di studio
 Windows. Le fonti pubbliche sono collegate dai titoli in bibliografia.
 
 ## Rigenerare figure e tabelle dai log originali
@@ -84,6 +88,8 @@ ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
   MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_repliche
 ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
   MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_incrocio
+ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
+  MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_adam
 MPLBACKEND=Agg python report/estrai.py
 make -C report
 ```
@@ -92,7 +98,7 @@ make -C report
 con divisore 10, confronta i risultati con i JSON e verifica le inizializzazioni
 e l'ordine dei batch nelle epoche condivise. Per le curve degli interventi usa
 una media mobile retrospettiva di 10 epoche. Le tabelle usano le serie originali.
-Il programma sostituisce le sette figure e le sedici tabelle derivate dai log.
+Il programma sostituisce le otto figure e le diciassette tabelle derivate dai log.
 
 Il controllo sui quattro riaddestramenti deboli riguarda questa specifica
 campagna. Se una nuova esecuzione seleziona candidati diversi o produce altre
@@ -215,6 +221,40 @@ I CSV prodotti in `results/analisi-incrocio-graphsage/` sono
 Per rigenerare solo la figura e le cinque tabelle dell'incrocio usa
 `MPLBACKEND=Agg python -c "from report.estrai import crossed_seeds; crossed_seeds()"`,
 poi `make -C report`.
+
+## Verificare il confronto dei due aggiornamenti di Adam
+
+Il controllo leggero `python adam_study.py --verify` richiede solo
+`results/graphsage-adam/` oltre al codice e alle dipendenze del progetto.
+Per riprodurre la sezione 7.4 e l'appendice J dai log servono anche
+`results/graphsage-fa-seed-study/`, lo ZIP di ENZYMES e gli split.
+
+```bash
+ATEN_CPU_CAPABILITY=default MKL_ENABLE_INSTRUCTIONS=AVX OMP_NUM_THREADS=1 \
+  MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m report.verifica_adam
+MPLBACKEND=Agg python -c "from report.estrai import adam_comparison; adam_comparison()"
+make -C report
+```
+
+[verifica_adam.py](verifica_adam.py) confronta controlli e log con la
+campagna precedente e ricostruisce i primi due passi di ogni coppia.
+Verifica le statistiche per batch ed epoca, rivaluta su training e
+validation i pesi scelti e finali dei 36 modelli e ripercorre la base
+storica con pesi e ordine 12 fino all'ultima eccezione osservata.
+Le uguaglianze numeriche esatte sono state verificate sulla CPU locale.
+I log originali rimangono in sola lettura. I risultati dell'analisi sono
+in `results/analisi-adam/confronto/`.
+
+| File | Contenuto |
+| --- | --- |
+| `training.csv` | 36 traiettorie, controlli a pesi fissi, risposte corrette in validation con orizzonte comune e completo, batch senza segnale |
+| `coppie.csv` | 18 differenze storico meno moderno, distanze relative tra pesi e medie ricostruite escludendo una coppia alla volta |
+| `saturazione.csv` | 26 batch della base, margine del grafo attivo e derivate della loss sui logit in float32 e float64 |
+
+Le colonne `delta_val_hits_common` e `delta_val_hits` contano le differenze
+di risposte corrette sui 54 grafi. Per ottenere l'interazione in punti
+percentuali, sottrarre la somma delle nove differenze base da quella delle
+nove differenze +FA, poi moltiplicare per `100/(9*54)`.
 
 ## Verificare i checkpoint GIN
 

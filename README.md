@@ -16,13 +16,14 @@ e 68,22 ± 6,41% per +FA. La sezione 8 e l'appendice E discutono selezione, drop
 dipendenza dagli archi. I [sorgenti LaTeX e le
 istruzioni di compilazione](report/README.md) sono nella cartella `report/`.
 
-**Stato.** Sono disponibili GIN e GraphSAGE base e +FA, il caricamento di ENZYMES e i controlli
-dei dieci fold. Per completare i moduli segui [il piano di implementazione](IMPLEMENTAZIONE.md).
+**Stato.** Sono disponibili GIN e GraphSAGE base e +FA su ENZYMES e
+[NCI1](#esperimenti-su-nci1), con controlli dei dieci fold. Vedi anche
+[il piano di implementazione](IMPLEMENTAZIONE.md).
 Per la [campagna ENZYMES](#campagna-enzymes) usa `campaign.py`. Per una prova
 breve su un fold usa `train.py`. Entrambi scrivono nel [registro dei run](#registro-degli-esperimenti).
 
 Per selezionare la [semantica degli operatori](#operatori-pyg-142) usa
-`--operators pyg142`. Senza opzioni una nuova campagna usa `modern`.
+`--operators pyg142`. Il valore predefinito è `modern` per ENZYMES e `pyg142` per NCI1.
 
 ## Percorso di studio con i notebook
 
@@ -95,6 +96,111 @@ uv pip install --dry-run --no-cache -r requirements.txt 'torch==2.8.0+cpu' --ext
 
 Conserva i dati locali in `data/` e gli output in `results/`. Entrambe le directory
 sono ignorate da Git. Conserva invece le configurazioni riproducibili in `configs/`.
+
+## Esperimenti su NCI1
+
+Vedi [piano, protocollo e verifiche](NCI1.md). Stesso formato TU di
+ENZYMES. In NCI1 i nodi hanno solo il tipo one-hot di 37 componenti e
+la rete produce due logit. I dieci fold hanno da 410 a 412 grafi di test.
+Gli indici del JSON si riferiscono ai grafi in ordine originale.
+La campagna NCI1 usa `pyg142` come impostazione predefinita e Adam di
+PyTorch 2.8 come nel confronto principale su ENZYMES.
+
+### Preparazione e controlli locali
+
+Dalla radice della repo con la venv attiva, scarica i due file se mancano.
+I comandi usano lo [ZIP di TUDataset](https://chrsmrrs.github.io/datasets/docs/datasets/)
+e gli [split pubblicati da Errica](https://github.com/diningphil/gnn-comparison/blob/c524e97193e31195370efc2c3c344dd1d8f5c460/data_splits/CHEMICAL/NCI1_splits.json).
+Non servono i file ENZYMES per addestrare su NCI1.
+
+```bash
+mkdir -p data/splits
+curl -fsSL https://www.chrsmrrs.com/graphkerneldatasets/NCI1.zip -o data/NCI1.zip
+curl -fsSL https://raw.githubusercontent.com/diningphil/gnn-comparison/c524e97193e31195370efc2c3c344dd1d8f5c460/data_splits/CHEMICAL/NCI1_splits.json -o data/splits/NCI1_splits.json
+python dataset.py --dataset NCI1
+OMP_NUM_THREADS=1 python -m unittest discover -s tests -p test_nci1.py -v
+```
+
+Il primo comando Python controlla le impronte di [configs/nci1.json](configs/nci1.json)
+e legge tutti i grafi e gli split. Per verificare la pipeline, il pilot
+seguente allena i quattro modelli per due epoche sul fold 3 senza test.
+La directory predefinita è `results/pilot-nci1-pyg142/`. Il pilot usa
+la configurazione didattica di `configs/pilot.json`. Per misurare il
+costo di candidati della griglia usa il benchmark successivo.
+
+```bash
+python train.py --dataset NCI1 --operators pyg142 --device cpu --fold 3 --epochs 2
+python campaign.py --dataset NCI1 --operators pyg142 --dry-run
+```
+
+### Misurare il parallelismo sulla CPU di destinazione
+
+I due benchmark usano il fold 0, solo training e validation. I 48
+candidati sono bilanciati per larghezza, profondità e aggregazione in
+GraphSAGE, per larghezza, profondità e batch in GIN. Ogni prova usa gli
+stessi candidati per confrontare i worker. Ogni modello ha la sua classifica.
+
+```bash
+for model in graphsage gin; do
+  python -u benchmark_parallel.py --dataset NCI1 --model "$model" --operators pyg142 \
+    --variant both --workers 12 16 24 --threads 1 --candidates 48 --epochs 3 \
+    --output-dir "results/nci1-benchmark/$model" || break
+done
+```
+
+Ogni prova crea una cartella con timestamp. Leggi `ranking.json` per tempi
+e picco RAM per processo. Per riprendere ripeti il comando del singolo
+modello con le stesse opzioni e `--resume percorso/della/prova`. Il
+benchmark scarta le misure incomplete e confronta metriche e checkpoint
+a tolleranza zero. Per ripetere il confronto ruotando l'ordine aggiungi
+`--repeats 3` fin dal primo avvio. Il numero di worker più veloce può
+cambiare da un modello all'altro.
+
+### Campagna, stato, ripresa e risultati
+
+Dopo la stima del budget, scegli il modello e il numero di processi.
+L'esempio usa 12 come valore illustrativo. Sostituisci `graphsage` con
+`gin` per l'altra campagna. Le varianti base e +FA sono entrambe incluse.
+
+```bash
+model=graphsage
+workers=12
+out="results/nci1/${model}-pyg142"
+python -u campaign.py --dataset NCI1 --model "$model" --operators pyg142 \
+  --device cpu --workers "$workers" --threads 1 --output-dir "$out"
+```
+
+Nella shell in cui usi i comandi successivi imposta le stesse tre variabili.
+
+```bash
+python campaign.py --dataset NCI1 --model "$model" --workers "$workers" --output-dir "$out" --status
+```
+
+Dopo un'interruzione riparti con
+
+```bash
+python -u campaign.py --dataset NCI1 --model "$model" --operators pyg142 \
+  --device cpu --workers "$workers" --threads 1 --output-dir "$out" --resume
+```
+
+I training già completati vengono verificati e saltati. Quelli interrotti
+ripartono dal seed iniziale. Il registro è `experiments.csv`, i singoli run
+sono in `NCI1/<modello>/<variante>/fold-*/seed-*/` sotto `$out`.
+Il conteggio atteso è 1.500 per GraphSAGE e 2.620 per GIN. A campagna
+conclusa, anche sulla copia locale, usa
+
+```bash
+python summarize.py --dataset NCI1 --model "$model" --output-dir "$out"
+```
+
+Ottieni `table2-<modello>.json` e `table2-<modello>-folds.csv`. Omettendo
+`--output-dir` in tutti i comandi NCI1 con `pyg142`, la cartella comune
+diventa `results/nci1-pyg142/`. Per aggiungervi il secondo modello usa
+`--resume`. Il flag `--dataset` in lettura controlla il dataset salvato.
+Per la procedura di selezione e gli artefatti valgono anche le istruzioni
+della [campagna ENZYMES](#campagna-enzymes).
+
+## Preparare ENZYMES
 
 ### Scaricare ENZYMES dalla radice del progetto
 
@@ -461,6 +567,13 @@ GraphSAGE base e +FA e con due modi di calcolare il primo momento di Adam.
 Servono gli stessi dati e lo stesso ambiente di `seed_study.py`. Per isolare
 la differenza, entrambi i metodi girano sul PyTorch del progetto.
 [Dettagli e limiti del confronto](IMPLEMENTAZIONE.md#11-adam-storico-e-moderno).
+
+Nei 18 confronti completati sul fold 9, la validation media di +FA sale
+dal 42,59 al 45,47% con il calcolo storico. Con pesi 11 e ordine 13
+guadagniamo 16 risposte su 54, più del saldo complessivo di 14. La
+base passa dal 59,26 al 60,70%. Il [report, sezione 7.4 e appendice J](report/report.pdf)
+discute la sensibilità alla finestra di selezione e il recupero del
+training. Vedi anche i [controlli sui dati scaricati](report/README.md#verificare-il-confronto-dei-due-aggiornamenti-di-adam).
 
 Dalla radice della repo, in una shell con la venv attiva, avvia la campagna
 completa su CPU con un thread per processo. Ogni processo esegue una
@@ -949,10 +1062,13 @@ validation e non contiene lo stato completo per ripartire dall'ultimo batch.
 In parallelo vanno ripetuti i training rimasti incompleti. Dopo un arresto
 forzato un tentativo può restare `RUNNING`. Un cambio di protocollo, un
 completamento duplicato o un file incoerente bloccano il riuso. Anche i
-sorgenti devono corrispondere. Solo per le campagne moderne le
+sorgenti devono corrispondere. Per le campagne moderne ENZYMES le
 [coppie di impronte verificate](configs/resume_compatibility.json) consentono
 di riprendere le revisioni sequenziale e parallela precedenti a parità di
-ambiente, griglia, dati, device e thread. Il manifest originario resta
+ambiente, griglia, dati, device e thread. Per ENZYMES è inoltre ammessa
+la [transizione verificata verso il codice con NCI1](configs/enzymes_extension.json)
+con gli stessi operatori. Per NCI1 è richiesta l'identità dei sorgenti.
+Il manifest originario resta
 intatto e i nuovi run salvano gli hash aggiornati in `execution_sources`.
 Per una configurazione diversa usa una nuova directory. Conserva la versione
 dei sorgenti usata all'avvio.

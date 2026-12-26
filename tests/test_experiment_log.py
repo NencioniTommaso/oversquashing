@@ -59,7 +59,8 @@ class ExperimentLogTests(unittest.TestCase):
                        y=torch.tensor([i])) for i in range(3)]
         args = ["train.py", "--device", "cpu", "--output-dir", str(self.root),
                 "--model", "gin", "--variant", "fa", "--epochs", "1", "--no-shuffle-eval"]
-        with patch("sys.argv", args), patch("train.load_enzymes", return_value=graphs), \
+        with patch("sys.argv", args), patch("train.load_dataset", return_value=graphs), \
+                patch("train.verified_files"), \
                 patch("train.load_splits", return_value=[([0], [1], [2])]), \
                 patch.object(Path, "read_bytes", return_value=b"synthetic split"):
             main()

@@ -1,0 +1,7 @@
+{
+  "dataset": "NCI1",
+  "sha256": {
+    "NCI1.zip": "10e1458f3bd9224f14e6d7627e74dcfd13e48d376d73935e7bd2900590ef1d82",
+    "splits/NCI1_splits.json": "1c961b85422fb557edade036f614869bb996323efd21dbfa4b40ff1b80304924"
+  }
+}

@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch.nn.functional import cross_entropy
 
-from campaign_store import artifact_hashes
+from campaign_store import artifact_hashes, compatible_enzymes_file, compatible_sources
 from dataset import load_enzymes, load_splits
 from diagnose_gradients import norm, vector
 from seed_study import (CPU, FOLD, OUTPUT, SEEDS, loader, location, new_model, prepare,
@@ -36,17 +36,25 @@ def load(path):
     return torch.load(path, weights_only=True, map_location="cpu")
 
 
-def verify(tmp, split):
-    study = read_study(OUTPUT)
-    expected, controls = prepare(CPU, 1000, split)
+def verify_study_inputs(study, expected):
     # La CPU locale, i flag MKL e la patch di Python possono differire da logos.
-    for key in expected.keys() - {"campaign", "cpu", "flags", "study_id"}:
+    for key in expected.keys() - {"campaign", "cpu", "flags", "study_id", "scripts"}:
         assert study[key] == expected[key], key
+    assert study["scripts"].keys() == expected["scripts"].keys()
+    for name, old_hash in study["scripts"].items():
+        assert compatible_enzymes_file(name, old_hash, expected["scripts"][name]), name
     old, local = study["campaign"], expected["campaign"]
-    for key in ("sources", "protocol", "operators", "threads", "device", "data"):
+    assert compatible_sources(old, local)
+    for key in ("protocol", "operators", "threads", "device", "data"):
         assert old[key] == local[key], key
     for key in ("torch", "pyg", "numpy"):
         assert old["versions"][key] == local["versions"][key], key
+
+
+def verify(tmp, split):
+    study = read_study(OUTPUT)
+    expected, controls = prepare(CPU, 1000, split)
+    verify_study_inputs(study, expected)
     torch.testing.assert_close(load(OUTPUT / "controls.pt"), controls, rtol=0, atol=0)
     # summarize ricontrolla i digest e i prefissi delle permutazioni di ogni epoca.
     # I nuovi file di sintesi si scrivono nella directory temporanea.
@@ -72,7 +80,7 @@ def partition(rows, name):
                 order_pct=100*sums[1]/sums.sum(), residual_pct=100*sums[2]/sums.sum())
 
 
-def inspect_steps(folder, epochs):
+def inspect_steps(folder, epochs, *, check_converse=True):
     # Un asse per epoca e uno per batch. L'ultimo batch pesa sei grafi.
     steps = np.genfromtxt(folder / "steps.csv", delimiter=",", names=True).reshape(len(epochs), 16)
     assert all(np.isfinite(steps[key]).all() for key in steps.dtype.names)
@@ -80,11 +88,16 @@ def inspect_steps(folder, epochs):
     assert np.all(steps["batch"] == np.arange(1, 17))
     assert np.all(steps["n"] == [32]*15 + [6])
     no_signal = steps["silent"] == steps["n"]
-    np.testing.assert_array_equal(no_signal, steps["grad_body"] == 0)
+    zero_body = steps["grad_body"] == 0
+    assert np.all(zero_body[no_signal])
+    # Il viceversa è un riscontro nei nove +FA, non una proprietà della ReLU.
+    # Per la base si possono annullare anche i gradienti rispetto ai logit.
+    if check_converse:
+        np.testing.assert_array_equal(no_signal, zero_body)
     assert np.all(steps["grad_weight"][no_signal] == 0)
     expected = dict(train_loss=(steps["loss"] * steps["n"]).sum(1) / 486,
                     max_grad=steps["grad"].max(1), median_grad=np.median(steps["grad"], axis=1),
-                    silent_pct=100 * steps["silent"].sum(1) / 486, zero_body=no_signal.sum(1))
+                    silent_pct=100 * steps["silent"].sum(1) / 486, zero_body=zero_body.sum(1))
     for key, arr in expected.items():
         np.testing.assert_allclose(arr, [float(e[key]) for e in epochs], rtol=1e-12, atol=1e-12)
     return steps

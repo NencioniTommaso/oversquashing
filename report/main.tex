@@ -18,7 +18,7 @@
 \usepackage{bookmark}
 \DeclareFieldFormat*{title}{\iffieldundef{url}{\emph{#1}}{\href{\thefield{url}}{\emph{#1}}}}
 \renewcommand*{\bibfont}{\small}
-\setlength{\bibitemsep}{.45\baselineskip}
+\setlength{\bibitemsep}{.28\baselineskip}
 \graphicspath{{figure/}}
 \setlength{\emergencystretch}{1em}
 
@@ -65,6 +65,8 @@
 \clearpage
 \input{sezioni/traiettorie}
 \clearpage
+\input{sezioni/adam}
+\clearpage
 \input{sezioni/gin}
 \input{sezioni/conclusioni}
 
@@ -87,6 +89,8 @@
 \input{appendici/stati}
 \clearpage
 \input{appendici/pareggi}
+\clearpage
+\input{appendici/adam}
 \clearpage
 \printbibliography[title=Bibliografia e fonti software]
 \end{document}

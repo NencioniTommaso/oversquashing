@@ -1,0 +1,14 @@
+{
+  "campaign": [
+    "955f0ea37d95e45c841afd4e45079db68312733f1ad8a387d6c965ee49972370",
+    "60d1d9ef080e3533f88c45d894bb8f5e3b9f976aa93ce9c4cf9d2699d4aeb08c"
+  ],
+  "diagnose_gradients.py": [
+    "6fb350f8acc5fff2d05fdec005ea5fb9188df95545e04f3a873bdc4db4abc0b9",
+    "570447c8e9ec53a6ea4f41e0d8bb2db36b2c9c2b102909e5beab606177e1fcff"
+  ],
+  "gin_sum.py": [
+    "093970599712b8c48f65be41a94ccdcbb8336e2554a4ff96c761099351c38718",
+    "857cf402df52418d663a6f2fc926d352026070dfcfc0ca55ac952ac983c109a4"
+  ]
+}

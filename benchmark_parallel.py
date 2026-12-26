@@ -1,4 +1,4 @@
-"""Confronto CPU a lavoro fisso su GIN. Solo selezione su ENZYMES, mai test."""
+"""Confronto CPU a lavoro fisso per GIN e GraphSAGE. Solo selezione, mai test."""
 
 import argparse
 import csv
@@ -17,47 +17,55 @@ import torch
 
 from campaign import execute
 from campaign_store import completed_runs, fingerprint, new_manifest, read_manifest
-from dataset import load_enzymes, load_splits
+from dataset import load_dataset, load_splits
 from experiment_log import write_json
 from parallel_runs import parallel_stage, worker_pool
-from protocol import OPERATORS, VARIANTS, digest
+from protocol import DATASETS, MODELS, OPERATORS, VARIANTS, default_operators, digest
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, nargs="+", default=[1, 4, 6, 8, 12],
                         help="Il primo valore è il riferimento per lo speedup.")
-    parser.add_argument("--operators", choices=OPERATORS, default="modern")
+    parser.add_argument("--dataset", choices=DATASETS, default="ENZYMES")
+    parser.add_argument("--model", choices=MODELS, default="gin")
+    parser.add_argument("--operators", choices=OPERATORS)
     parser.add_argument("--variant", choices=(*VARIANTS, "both"), default="base")
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=6)
     parser.add_argument("--repeats", type=int, default=1, help="Giri con ordine dei worker ruotato.")
     parser.add_argument("--candidates", type=int,
-                        help="Campione bilanciato per batch e architettura. Default storico: primi 24.")
+                        help="Campione bilanciato. Multiplo di 8 per GIN, 12 per GraphSAGE.")
     parser.add_argument("--output-dir", type=Path, default=Path("results/parallel-benchmark"),
                         help="Cartella madre delle prove, ciascuna con timestamp.")
     parser.add_argument("--resume", type=Path, help="Directory con plan.json da riprendere a parità di opzioni.")
     args = parser.parse_args(argv)
     if min(*args.workers, args.threads, args.epochs, args.repeats) <= 0:
         parser.error("Worker, thread, epoche e ripetizioni devono essere positivi.")
-    if args.candidates is not None and (not 1 <= args.candidates <= 128 or args.candidates % 8):
-        parser.error("--candidates deve essere un multiplo di 8 tra 8 e 128.")
+    args.operators = args.operators or default_operators(args.dataset)
+    if args.candidates is None and (args.dataset == "NCI1" or args.model == "graphsage"):
+        args.candidates = 24
+    step, limit = (8, 128) if args.model == "gin" else (12, 72)
+    if args.candidates is not None and (not step <= args.candidates <= limit or args.candidates % step):
+        parser.error(f"--candidates deve essere un multiplo di {step} tra {step} e {limit}.")
     if max(args.workers) > (args.candidates or 24):
         parser.error("Servono almeno tanti candidati quanti sono i worker.")
     return args
 
 
-def sample_candidates(spec, count):
+def sample_candidates(spec, count, model="gin"):
     if count is None:
-        return spec["gin"][:24]
+        return spec[model][:24]
     # Gli ID consecutivi condividono architettura e batch. Per ogni coppia
     # estraiamo lo stesso numero di candidati e conserviamo gli ID del benchmark.
     groups = defaultdict(list)
-    for candidate in spec["gin"]:
+    for candidate in spec[model]:
         params = candidate["params"]
-        groups[candidate["batch_size"], params["num_layers"], params["hidden_dim"]].append(candidate)
+        # Per GraphSAGE anche il costo di add, max e mean può essere diverso.
+        groups[candidate["batch_size"], params["num_layers"], params["hidden_dim"],
+               params.get("aggregation")].append(candidate)
     if count % len(groups) or any(len(group) < count // len(groups) for group in groups.values()):
-        raise ValueError("Campione incompatibile con la griglia GIN.")
+        raise ValueError(f"Campione incompatibile con la griglia {model}.")
     rng = random.Random(spec["selection_seed"])
     sample = []
     for group in groups.values():
@@ -102,8 +110,9 @@ def measure(root, manifest, candidates, variants, workers):
     root.mkdir(parents=True)
     write_json(root / "campaign.json", manifest)
     start = perf_counter()
-    graphs = load_enzymes(force_reload=True)
-    splits = load_splits(len(graphs))
+    dataset, model = manifest["protocol"]["dataset"], manifest["benchmark_model"]
+    graphs = load_dataset(dataset, force_reload=True)
+    splits = load_splits(len(graphs), dataset=dataset)
     seed = manifest["protocol"]["selection_seed"]
     jobs = [(candidate, seed) for candidate in candidates]
     times = {}
@@ -117,8 +126,8 @@ def measure(root, manifest, candidates, variants, workers):
             for future in futures:
                 future.result()
         for variant in variants:
-            group = ("gin", variant, 0)
-            print(f"  GIN {variant} | {workers} worker | {len(jobs)} candidati", flush=True)
+            group = (model, variant, 0)
+            print(f"  {dataset} {model} {variant} | {workers} worker | {len(jobs)} candidati", flush=True)
             begin = perf_counter()
             if pool is None:
                 for candidate, seed in jobs:
@@ -145,7 +154,7 @@ def results(root, manifest, candidates, variants, workers):
         config = json.loads(path.with_name("config.json").read_text())
         key = config["variants"][0], config["candidate"]
         if (key in metrics or config["workers"] != workers or config["fold"] != 0
-                or config["seed"] != spec["selection_seed"] or "gin" not in config["models"]):
+                or config["seed"] != spec["selection_seed"] or manifest["benchmark_model"] not in config["models"]):
             raise ValueError(f"Configurazione incoerente in {path}")
         with path.open(newline="") as file:
             rows = list(csv.DictReader(file))
@@ -224,16 +233,17 @@ def run_trials(root, manifest, candidates, variants, trials):
 def main(argv=None):
     args = parse_args(argv)
     torch.set_num_threads(args.threads)
-    manifest = new_manifest(torch.device("cpu"), args.threads, args.operators)
+    manifest = new_manifest(torch.device("cpu"), args.threads, args.operators, dataset=args.dataset)
+    manifest["benchmark_model"] = args.model
     spec = manifest["protocol"]
     spec["epochs"] = args.epochs
     # A lavoro fisso l'early stopping non deve troncare un singolo candidato.
     spec["patience"] = max(spec["patience"], args.epochs)
     del manifest["campaign_id"]
     manifest["campaign_id"] = fingerprint(manifest)
-    candidates = sample_candidates(spec, args.candidates)
+    candidates = sample_candidates(spec, args.candidates, args.model)
     variants = list(VARIANTS) if args.variant == "both" else [args.variant]
-    plan = dict(operators=args.operators, threads=args.threads, epochs=args.epochs,
+    plan = dict(dataset=args.dataset, model=args.model, operators=args.operators, threads=args.threads, epochs=args.epochs,
                 variants=variants, workers=args.workers, repeats=args.repeats,
                 candidates=[c["candidate"] for c in candidates], fold=0, seed=spec["selection_seed"],
                 campaign_id=manifest["campaign_id"], benchmark_sha256=digest(Path(__file__)))

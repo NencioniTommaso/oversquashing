@@ -8,7 +8,7 @@ import numpy as np
 
 from campaign_store import completed_runs, read_manifest, selected_candidate
 from experiment_log import write_json
-from protocol import MODELS, VARIANTS, groups
+from protocol import DATASETS, MODELS, VARIANTS, groups
 
 
 def summarize(spec, done, model=None, variant=None):
@@ -50,16 +50,26 @@ def summarize(spec, done, model=None, variant=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=Path("results/benchmark"))
+    parser.add_argument("--dataset", choices=DATASETS)
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--model", choices=MODELS)
     parser.add_argument("--variant", choices=VARIANTS)
     args = parser.parse_args()
-    root = args.output_dir
+    root = args.output_dir or Path("results") / ("nci1-pyg142" if args.dataset == "NCI1" else "benchmark")
     manifest = read_manifest(root)
+    dataset = manifest["protocol"]["dataset"]
+    if args.dataset and args.dataset != dataset:
+        parser.error(f"Il manifest in {root} riguarda {dataset}.")
     done = completed_runs(root, manifest)
     result = summarize(manifest["protocol"], done, args.model, args.variant)
     result["campaign_id"] = manifest["campaign_id"]
     result["operators"] = manifest.get("operators", "modern")
+    print("Dataset:", dataset)
+    # Conserviamo lo schema usato dai controlli dei report ENZYMES pubblicati.
+    if dataset != "ENZYMES":
+        result["dataset"] = dataset
+        for fold in result["folds"]:
+            fold["dataset"] = dataset
     print("Operatori:", result["operators"])
     for fold in result["folds"]:
         fold["operators"] = result["operators"]

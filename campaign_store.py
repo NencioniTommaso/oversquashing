@@ -11,7 +11,7 @@ import numpy as np
 import torch
 import torch_geometric
 
-from protocol import MODELS, OPERATORS, VARIANTS, digest, protocol, run_config, winner
+from protocol import MODELS, OPERATORS, VARIANTS, digest, protocol, run_config, verified_files, winner
 
 
 def fingerprint(data):
@@ -19,7 +19,7 @@ def fingerprint(data):
     return hashlib.sha256(raw).hexdigest()
 
 
-def new_manifest(device, threads, operators="modern"):
+def new_manifest(device, threads, operators="modern", *, dataset="ENZYMES"):
     if operators not in OPERATORS:
         raise ValueError(f"Operatori sconosciuti: {operators}")
     # Il commit da solo non distingue due versioni con modifiche locali.
@@ -28,16 +28,14 @@ def new_manifest(device, threads, operators="modern"):
                "models/gin.py", "models/graphsage.py", "models/fa.py", "models/__init__.py",
                "models/pyg142.py",
                "campaign.py", "campaign_store.py", "experiment_log.py", "parallel_runs.py"]
+    spec = protocol(dataset)
     manifest = {
-        "operators": operators, "protocol": protocol(), "device": str(device), "threads": threads,
+        "operators": operators, "protocol": spec, "device": str(device), "threads": threads,
         "versions": {"python": platform.python_version(), "torch": str(torch.__version__),
                      "numpy": np.__version__, "pyg": torch_geometric.__version__},
         "sources": {name: digest(source / name) for name in modules},
-        "data": {name: digest(Path("data") / name)
-                 for name in ("ENZYMES.zip", "splits/ENZYMES_splits.json")},
+        "data": verified_files(spec),
     }
-    if manifest["data"] != manifest["protocol"]["sha256"]:
-        raise ValueError("ZIP o split diversi dal benchmark. Verifica gli SHA-256 nel README.")
     return dict(manifest, campaign_id=fingerprint(manifest))
 
 
@@ -54,18 +52,32 @@ def read_manifest(root):
     return dict(data, campaign_id=saved)
 
 
+def compatible_enzymes_file(name, before, after):
+    """Solo le coppie esatte verificate nell'estensione a NCI1."""
+    if before == after:
+        return True
+    path = Path(__file__).parent / "configs/enzymes_extension.json"
+    return [before, after] == json.loads(path.read_text()).get(name)
+
+
 def compatible_sources(saved, current):
-    """Le transizioni ammesse riguardano esclusivamente il calcolo moderno."""
+    """Nessuna transizione tra dataset o semantiche degli operatori."""
     operators = saved.get("operators", "modern")
-    if operators != current.get("operators", "modern"):
+    dataset = saved["protocol"]["dataset"]
+    if operators != current.get("operators", "modern") or dataset != current["protocol"]["dataset"]:
         return False
     if saved["sources"] == current["sources"]:
         return True
-    if operators != "modern":
+    if dataset != "ENZYMES":
         return False
     pair = [fingerprint(m["sources"]) for m in (saved, current)]
+    if compatible_enzymes_file("campaign", *pair):
+        return True
+    if operators != "modern":
+        return False
     approved = json.loads((Path(__file__).parent / "configs/resume_compatibility.json").read_text())
-    return pair in approved
+    return pair in approved or any(a == pair[0] and compatible_enzymes_file("campaign", b, pair[1])
+                                   for a, b in approved)
 
 
 def resume_manifest(root, current):
@@ -79,7 +91,7 @@ def resume_manifest(root, current):
     expected.setdefault("operators", "modern")
     if expected != current or not compatible_sources(saved, current):
         raise SystemExit("Campagna incompatibile. Controlla operatori, codice, ambiente, dati, device e thread.")
-    print("Ripresa di una revisione moderna verificata. Registro i nuovi sorgenti nei run.")
+    print("Ripresa di una revisione verificata. Registro i nuovi sorgenti nei run.")
     return dict(saved, execution_sources=current["sources"])
 
 
@@ -112,7 +124,7 @@ def check_completed(root, folder, manifest, row):
     for key in ("stage", "dataset", "monitor", "device", "shuffle_eval"):
         if row[key] != expected[key]:
             raise ValueError(f"{key} incoerente nel riepilogo di {folder}")
-    if config["split_sha256"] != manifest["data"]["splits/ENZYMES_splits.json"]:
+    if config["split_sha256"] != manifest["data"][f"splits/{spec['dataset']}_splits.json"]:
         raise ValueError(f"Split diverso in {folder}")
     if not 1 <= row["best_epoch"] <= row["epochs_run"] <= spec["epochs"]:
         raise ValueError(f"Epoca non valida in {folder}")

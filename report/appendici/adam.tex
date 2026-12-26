@@ -1,0 +1,17 @@
+\section{Distanza fra i pesi e recupero dopo il crollo}\label{app:adam}
+\tema{Controlli.} I 18 processi eseguono ciascuno una coppia della Sezione~\ref{sec:adam}. Usiamo $\eta=10^{-3}$, $\beta_1=0{,}9$, $\beta_2=0{,}999$ ed $\epsilon=10^{-8}$. Verifichiamo 26\,271 epoche e 420\,336 aggiornamenti. I log per epoca e per batch dei nove controlli moderni \FA{} coincidono byte per byte con quelli della Sezione~\ref{sec:incrocio}. Riproduciamo loss e accuracy di validation per i pesi scelti e finali dei 36 training. Tra i due metodi il numero di passi può variare per l'arresto anticipato. Per i 194\,240 passi comuni calcoliamo
+\[
+  D_t=\frac{\lVert\theta_t^{\mathrm S}-\theta_t^{\mathrm M}\rVert_2}
+                {\lVert\theta_t^{\mathrm M}\rVert_2}.
+\]
+In tutte le coppie i pesi coincidono al primo passo e divergono al secondo. A quel punto la mediana di $D_t$ è circa $4\cdot10^{-9}$ in entrambe le varianti. Al termine dell'epoca 500 è 0,452 nella base e 0,473 in \FA{}. Distanze simili fra parametri possono accompagnarsi a scarti prestazionali diversi. La base raggiunge sempre il limite superiore della misura di picco.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.98\linewidth]{adam}
+\caption{GraphSAGE \FA{}, pesi e ordine 13. Le curve riportano le singole epoche fra 600 e 820. La quota di $h=0$ è calcolata sui 486 grafi durante il training. Entrambi i checkpoint scelti precedono la finestra, alle epoche 460 (M) e 582 (S).}\label{fig:adam}
+\end{figure}
+
+\tema{Il blocco può essere reversibile.} Con S l'accuracy di training scende al 50\% all'epoca 630 quando nessun grafo ha ancora $h=0$. All'epoca 646 contiamo 433 grafi con $h=0$ su 486. Solo un batch su 16 è interamente nullo. All'epoca 700 i vettori nulli sono tornati a zero e alla 780 il training raggiunge di nuovo il 100\%. Con M la quota di vettori nulli resta sopra il 50\% dall'epoca 649 all'arresto. Nei 18 checkpoint scelti di \FA{} nessun grafo di training ha $h=0$ a pesi fissi. Alla fine sono almeno 458 in 17 casi su 18.
+
+\tema{Un'altra causa di gradiente nullo.} Nella base S con pesi e ordine 12, 26 batch hanno gradiente nullo prima di \texttt{fc2} anche con un grafo attivo. Ripetendo il calcolo, il logit della classe corretta supera il secondo di almeno 100. In 25 casi la derivata della loss media rispetto ai logit di quel grafo è già nulla in \texttt{float32}. Nel rimanente la componente massima in valore assoluto è $1{,}4\cdot10^{-45}$. Ricalcolando solo la derivata sugli stessi logit in \texttt{float64} troviamo valori non nulli in tutti e 26 i casi. La condizione $h=0$ per l'intero batch è quindi sufficiente ma non necessaria per l'assenza di gradiente nel corpo della rete.

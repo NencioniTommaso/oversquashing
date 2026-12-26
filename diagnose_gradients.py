@@ -16,7 +16,7 @@ import torch
 from torch.nn import functional as F
 from torch_geometric.data import Batch
 
-from campaign_store import artifact_hashes, new_manifest, read_manifest
+from campaign_store import artifact_hashes, compatible_sources, new_manifest, read_manifest
 from dataset import BenchmarkSampler, load_enzymes, load_splits, make_loaders
 from experiment_log import environment, write_json
 from protocol import digest
@@ -127,7 +127,9 @@ def write_rows(file, rows):
 def reference(root, seed):
     saved = read_manifest(root)
     current = new_manifest(CPU, 1, "pyg142")
-    for key in ("operators", "sources", "protocol", "data", "threads", "device"):
+    if not compatible_sources(saved, current):
+        raise ValueError("Sorgenti della campagna incompatibili.")
+    for key in ("operators", "protocol", "data", "threads", "device"):
         if saved[key] != current[key]:
             raise ValueError(f"Campagna incompatibile per {key}")
     parent = root / f"ENZYMES/graphsage/fa/fold-3/seed-{seed}"

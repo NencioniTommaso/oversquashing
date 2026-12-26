@@ -1,9 +1,10 @@
-"""Griglie e regole del benchmark ENZYMES, condivise da campagna e riepilogo."""
+"""Griglie e regole della Tabella 2, condivise da campagna e riepilogo."""
 
 import hashlib
 import json
 from itertools import product
 from pathlib import Path
+from typing import NamedTuple
 
 OPERATORS = ("modern", "pyg142")
 MODELS = ("gin", "graphsage")
@@ -11,8 +12,35 @@ VARIANTS = ("base", "fa")
 BENCHMARK = Path(__file__).parent / "configs/benchmark.json"
 
 
+class DatasetInfo(NamedTuple):
+    graphs: int
+    features: int
+    classes: int
+    attributes: int
+    validation: int
+    test_sizes: tuple[int, ...]
+
+
+# Dimensioni dei file pubblicati, incluse le diverse numerosità dei fold.
+DATASETS = {
+    "ENZYMES": DatasetInfo(600, 21, 6, 18, 54, (60,) * 10),
+    "NCI1": DatasetInfo(4110, 37, 2, 0, 370, (412,) * 3 + (411,) * 4 + (410,) * 3),
+}
+
+
+def default_operators(dataset):
+    return "pyg142" if dataset == "NCI1" else "modern"
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verified_files(spec, root=Path("data")):
+    observed = {name: digest(root / name) for name in spec["sha256"]}
+    if observed != spec["sha256"]:
+        raise ValueError(f"ZIP o split diversi dal benchmark {spec['dataset']}. Verifica gli SHA-256.")
+    return observed
 
 
 def grid(spec, model):
@@ -36,8 +64,17 @@ def grid(spec, model):
     return candidates
 
 
-def protocol():
+def protocol(dataset="ENZYMES"):
+    if dataset not in DATASETS:
+        raise ValueError(f"Dataset sconosciuto: {dataset}")
     spec = json.loads(BENCHMARK.read_text())
+    # Stessa griglia e stessi ID. Per NCI1 cambiano solo i due file di ingresso.
+    if dataset == "NCI1":
+        files = json.loads(BENCHMARK.with_name("nci1.json").read_text())
+        spec.update(dataset=files["dataset"], sha256=files["sha256"])
+    if (spec["dataset"] != dataset or set(spec["sha256"]) !=
+            {f"{dataset}.zip", f"splits/{dataset}_splits.json"}):
+        raise ValueError("File di benchmark incoerenti con il dataset.")
     seeds = [spec["selection_seed"], *spec["final_seeds"]]
     if len(seeds) != 4 or len(set(seeds)) != 4:
         raise ValueError("Servono un seed di selezione e tre seed finali distinti.")

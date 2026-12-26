@@ -1,4 +1,4 @@
-"""Campagna ENZYMES. Eseguire --dry-run per vedere il piano senza addestrare."""
+"""Campagna ENZYMES o NCI1. Usare --dry-run per vedere il piano senza addestrare."""
 
 import argparse
 import fcntl
@@ -10,15 +10,16 @@ import torch
 
 from campaign_store import (artifact_hashes, completed_runs, new_manifest, read_manifest,
                             resume_manifest, selected_candidate)
-from dataset import load_enzymes, load_splits
+from dataset import load_dataset, load_splits
 from experiment_log import experiment, write_json
 from parallel_runs import parallel_stage, worker_pool
-from protocol import MODELS, OPERATORS, VARIANTS, groups, protocol, run_config
+from protocol import DATASETS, MODELS, OPERATORS, VARIANTS, default_operators, groups, protocol, run_config
 from train import prepare_run, resolve_device, run
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", choices=DATASETS)
     parser.add_argument("--model", choices=MODELS)
     parser.add_argument("--variant", choices=VARIANTS)
     parser.add_argument("--fold", type=int, nargs="+", choices=range(10))
@@ -36,7 +37,10 @@ def parse_args():
     mode.add_argument("--resume", action="store_true", help="Salta solo i run completati e verificati.")
     args = parser.parse_args()
     if args.output_dir is None:
-        folder = "benchmark-pyg142" if args.operators == "pyg142" else "benchmark"
+        dataset = args.dataset or "ENZYMES"
+        folder = "nci1" if dataset == "NCI1" else "benchmark"
+        if (args.operators or default_operators(dataset)) == "pyg142":
+            folder += "-pyg142"
         args.output_dir = Path("results") / folder
     if args.fold and len(set(args.fold)) != len(args.fold):
         parser.error("Fold ripetuto.")
@@ -84,10 +88,10 @@ def launch(args, manifest, scope, done):
         return
     torch.set_num_threads(manifest["threads"])
     # Rigeneriamo la cache PyG dallo ZIP verificato una volta per avvio.
-    graphs = load_enzymes(force_reload=True)
-    splits = load_splits(len(graphs))
-    if len(splits) != spec["folds"] or any(list(map(len, split)) != [486, 54, 60] for split in splits):
-        raise ValueError("Split ENZYMES diversi da quelli attesi.")
+    graphs = load_dataset(spec["dataset"], force_reload=True)
+    splits = load_splits(len(graphs), dataset=spec["dataset"])
+    if len(splits) != spec["folds"]:
+        raise ValueError("Numero di fold diverso dal protocollo.")
     workers = min(workers, remaining, args.max_runs or remaining)
     print(f"Processi disponibili {workers} | thread per processo {manifest['threads']}", flush=True)
     with worker_pool(workers, root, manifest, graphs, splits, execute) as pool:
@@ -142,14 +146,18 @@ def run_stages(args, manifest, scope, done, graphs, splits, pool, workers):
 def main():
     args = parse_args()
     root = args.output_dir
-    operators = args.operators or "modern"
+    dataset = args.dataset or "ENZYMES"
+    operators = args.operators or default_operators(dataset)
     if args.resume or args.status:
         saved = read_manifest(root)
+        dataset = saved["protocol"]["dataset"]
+        if args.dataset and args.dataset != dataset:
+            raise SystemExit(f"Campagna incompatibile: dataset salvato {dataset}.")
         operators = saved.get("operators", "modern")
         if args.operators and args.operators != operators:
             raise SystemExit(f"Campagna incompatibile: operatori salvati {operators}.")
-    print(f"Operatori: {operators}")
-    spec = protocol()
+    print(f"Dataset: {dataset} | Operatori: {operators}")
+    spec = protocol(dataset)
     scope = list(groups(spec, args.model, args.variant, args.fold))
     if args.dry_run:
         report(spec, scope, {}, args.selection_only, args.workers)
@@ -158,7 +166,7 @@ def main():
         scope = list(groups(saved["protocol"], args.model, args.variant, args.fold))
         report(saved["protocol"], scope, completed_runs(root, saved), args.selection_only, args.workers)
         return
-    manifest = new_manifest(resolve_device(args.device), args.threads, operators)
+    manifest = new_manifest(resolve_device(args.device), args.threads, operators, dataset=dataset)
     root.mkdir(exist_ok=True, parents=True)
     with (root / ".campaign.lock").open("a") as lock:
         try:
